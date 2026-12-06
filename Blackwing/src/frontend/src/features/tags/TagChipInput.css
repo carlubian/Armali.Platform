@@ -162,3 +162,27 @@
   color: var(--tag-ink);
   border-top: 1px solid rgba(124, 110, 86, 0.16);
 }
+.bw-tag-chip--removed {
+  background: var(--terracotta-50);
+  color: var(--terracotta-600);
+}
+.bw-tag-chip--removed s {
+  text-decoration-thickness: 1.5px;
+}
+.bw-tag-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #7a5410;
+}
+.bw-tag-stars svg {
+  color: var(--gold-500);
+}
+.bw-tag-input__list-header {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}

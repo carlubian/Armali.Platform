@@ -193,9 +193,15 @@ Native dependency: `NetVips.Native.linux-x64` is bundled in the backend image;
   runs every 10 s and deletes rejected rows older than 30 s (UI grace is 8 s)
   with one `DELETE … RETURNING` (partial index `ix_images_rejected_at`), then
   their files. Settings: `Blackwing:Queue` (`QueueOptions`).
-- Discard failed: `DELETE /api/images/{id}` (failed images only,
-  `409 image.not_discardable` otherwise) and `DELETE /api/images/failed`; rows
-  first, then files.
+- Delete: `DELETE /api/images/{id}` removes a failed image (queue Discard) or a
+  validated one (viewer Delete); other states answer `409
+  image.not_discardable`. `DELETE /api/images/failed` discards every failed
+  image. Rows first, then files.
+- Replace tags of a validated image (viewer editing): `PUT
+  /api/images/{id}/tags` with `{ tagIds }` replaces the links in one
+  transaction and returns the image detail; ≥1 tag (`400 image.no_tags`), owned
+  tags only, `409 image.not_validated` for other states. Image detail tags carry
+  `imageCount`, `starCount` and `starredToday`.
 - Tags for the queue: `POST /api/tags` (`409 tag.name_taken`) and
   `GET /api/tags/search` (name or word prefix on `normalized_name`, ranked by
   whole-name match, stars, validated image count).
@@ -219,19 +225,37 @@ Native dependency: `NetVips.Native.linux-x64` is bundled in the backend image;
 
 ### 2.5 Gallery Queries
 
-- AND filter over N tags: `image_id IN (SELECT image_id FROM image_tags WHERE
-  tag_id = ANY(@tags) GROUP BY image_id HAVING count(*) = @n)`, scoped to owner
-  and `Validated`.
-- Keyset pagination on `(effective_at, id)` with an opaque cursor; page size
-  ~120.
-- Month groups: separate endpoint returning `(year, month, count)` for the
-  current filter, so headers show totals before all pages load.
-- Facets (filter autocomplete): tags co-occurring with the current filter
-  matching a prefix, with co-occurrence count and star total, ranked by stars
-  then count.
-- Viewer position and neighbours: given an image id and the filter, return its
-  1-based rank (`count(*)` of rows before it in sort order) and previous/next
-  ids.
+`GalleryService` sends hand-written SQL over the DbContext connection (raw
+ADO.NET); every statement is scoped to the owner and `Validated` images. The
+filter is the `tag` query parameter repeated (at most 20); tag ids that do not
+exist or belong to someone else are ignored, and the summary returns the tags
+that were resolved so the browser can drop the others from the address.
+
+- AND filter over N tags: `id IN (SELECT image_id FROM image_tags WHERE
+  owner_id = @owner AND tag_id = ANY(@tags) GROUP BY image_id HAVING count(*) =
+  @n)`.
+- Page: `GET /api/images/gallery?tag=…&sort=newest|oldest&cursor=&limit=`
+  (default 120, max 200). Keyset on `(effective_at, id)` with a row-value
+  comparison; the cursor is opaque (base64url of the UTC ticks and id; a bad one
+  answers `400 gallery.invalid_cursor`). Items carry id, size, effective date
+  and their `Europe/Madrid` month (`yyyy-MM`).
+- Summary: `GET /api/images/gallery/summary?tag=…` returns the total, the month
+  groups `(year, month, count)` newest first (months taken `AT TIME ZONE
+  'Europe/Madrid'`), and the resolved filter tags, so headers show totals before
+  every page loads.
+- Facets (filter autocomplete): `GET /api/images/gallery/facets?tag=…&category=
+  &q=&limit=` (default 8, max 50) returns tags of the category on images that
+  match the filter (selected tags excluded), matching the start of the name or
+  of a word, with the co-occurrence count as `imageCount` and the star total;
+  ranked by name-start match, stars, count, then name.
+- Viewer position: `GET /api/images/{id}/position?tag=…&sort=` returns in one
+  statement the total, the 1-based rank (`count(*)` before it in sort order),
+  and previous/next ids. An image that no longer matches the filter (after a
+  tag edit) answers `inFilter: false`, no rank, and the neighbours by sort
+  position among the matching images; `404` if the image is not a validated
+  image of the caller.
+- Performance: measured with a seeded 50k-image collection, see
+  `operations/gallery-performance.md`.
 
 ### 2.6 Image Delivery
 
@@ -274,6 +298,19 @@ Native dependency: `NetVips.Native.linux-x64` is bundled in the backend image;
   growing list (decided images stay with ✓/✕ marks in the strip), loads the
   next page near the end, polls for arrivals at the end, and polls placeholders
   until they are ready. Tags reach the server only on validation.
+- Gallery: the address owns the state (`/gallery?tag=…&tag=…&sort=oldest&image=…`,
+  defaults left out). Pages come from an infinite query; `ThumbnailGrid` groups
+  the loaded items by month (`content-visibility: auto` per group), keeps a
+  roving tab stop moved with the arrow keys, and loads the next page from an
+  `IntersectionObserver` sentinel 1,200 px ahead. Filter inputs reuse
+  `TagChipInput` with facet suggestions and no inline creation. Tag cards on the
+  Tags view are stretched links to the gallery filtered by their tag.
+- Viewer: an overlay over the gallery opened by `?image=` (a history entry, so
+  Back closes it; previous/next replace the entry). It reads the image detail
+  and its position, preloads the neighbours' previews, and handles ←/→, Esc, E,
+  D, S. Tag edits are staged in `ViewerTagEditor` and sent with one `PUT`; an
+  image that no longer matches stays open with a notice. After a delete the
+  viewer moves to the next image (or the previous one, or closes).
 - Keyboard shortcuts via a small scoped hotkey hook; shortcuts are disabled
   while typing in inputs except the documented ones.
 - Tooling: ESLint (+ jsx-a11y), Prettier, Vitest + Testing Library, Playwright

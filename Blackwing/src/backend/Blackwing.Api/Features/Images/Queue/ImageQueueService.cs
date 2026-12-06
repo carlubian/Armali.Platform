@@ -1,6 +1,7 @@
 using Blackwing.Api.Features.Images.Storage;
 using Blackwing.Api.Features.Tags;
 using Blackwing.Api.Platform.Api;
+using Blackwing.Api.Platform.Time;
 using Blackwing.Persistence;
 using Blackwing.Persistence.Images;
 using Blackwing.Persistence.Ownership;
@@ -18,6 +19,7 @@ internal sealed partial class ImageQueueService(
     BlackwingDbContext database,
     IImageStore store,
     TimeProvider timeProvider,
+    AppTimeZone timeZone,
     ILogger<ImageQueueService> logger)
 {
     public const int DefaultPageSize = 50;
@@ -101,6 +103,48 @@ internal sealed partial class ImageQueueService(
         IReadOnlyList<Guid>? tagIds,
         CancellationToken cancellationToken)
     {
+        var requested = RequestedTags(tagIds, "Add at least one tag in any category before validating.");
+        var image = await FindAsync(ownerId, id, cancellationToken);
+        if (image.Status != ImageStatus.Pending)
+        {
+            throw NotInState("Only images waiting in the queue can be validated.");
+        }
+
+        await EnsureTagsExistAsync(ownerId, requested, cancellationToken);
+        image.Status = ImageStatus.Validated;
+        image.ValidatedAt = timeProvider.GetUtcNow();
+        image.RejectedAt = null;
+        await ReplaceLinksAsync(ownerId, id, requested, cancellationToken);
+    }
+
+    /// <summary>
+    /// Replaces the tags of an image already in the gallery (viewer editing,
+    /// REQUIREMENTS 7.1). At least one tag must remain; the image stays validated.
+    /// </summary>
+    public async Task<ImageResponse> ReplaceTagsAsync(
+        int ownerId,
+        Guid id,
+        IReadOnlyList<Guid>? tagIds,
+        CancellationToken cancellationToken)
+    {
+        var requested = RequestedTags(tagIds, "An image in the gallery keeps at least one tag.");
+        var image = await FindAsync(ownerId, id, cancellationToken);
+        if (image.Status != ImageStatus.Validated)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status409Conflict,
+                ImageErrorCodes.NotValidated,
+                "The image is not in the gallery.",
+                "Only images in the gallery can have their tags edited here.");
+        }
+
+        await EnsureTagsExistAsync(ownerId, requested, cancellationToken);
+        await ReplaceLinksAsync(ownerId, id, requested, cancellationToken);
+        return await GetAsync(ownerId, id, cancellationToken);
+    }
+
+    private static List<Guid> RequestedTags(IReadOnlyList<Guid>? tagIds, string noTagsDetail)
+    {
         var requested = (tagIds ?? []).Distinct().ToList();
         if (requested.Count == 0)
         {
@@ -108,7 +152,7 @@ internal sealed partial class ImageQueueService(
                 StatusCodes.Status400BadRequest,
                 ImageErrorCodes.NoTags,
                 "The image has no tags.",
-                "Add at least one tag in any category before validating.");
+                noTagsDetail);
         }
 
         if (requested.Count > MaximumTagsPerImage)
@@ -116,12 +160,11 @@ internal sealed partial class ImageQueueService(
             throw ApiProblemException.Validation("tagIds", $"An image can carry at most {MaximumTagsPerImage} tags.");
         }
 
-        var image = await FindAsync(ownerId, id, cancellationToken);
-        if (image.Status != ImageStatus.Pending)
-        {
-            throw NotInState("Only images waiting in the queue can be validated.");
-        }
+        return requested;
+    }
 
+    private async Task EnsureTagsExistAsync(int ownerId, List<Guid> requested, CancellationToken cancellationToken)
+    {
         var known = await database.Tags
             .OwnedBy(ownerId)
             .CountAsync(tag => requested.Contains(tag.Id), cancellationToken);
@@ -129,15 +172,15 @@ internal sealed partial class ImageQueueService(
         {
             throw ApiProblemException.Validation("tagIds", "One or more tags do not exist.");
         }
+    }
 
+    /// <summary>Swaps the links of the image and saves the tracked image changes, in one transaction.</summary>
+    private async Task ReplaceLinksAsync(int ownerId, Guid id, List<Guid> requested, CancellationToken cancellationToken)
+    {
         foreach (var tagId in requested)
         {
             database.ImageTags.Add(new ImageTag { ImageId = id, TagId = tagId, OwnerId = ownerId });
         }
-
-        image.Status = ImageStatus.Validated;
-        image.ValidatedAt = timeProvider.GetUtcNow();
-        image.RejectedAt = null;
 
         // ExecuteDelete runs at once, outside SaveChanges: one transaction keeps the
         // previous links when the insert fails.
@@ -190,17 +233,21 @@ internal sealed partial class ImageQueueService(
         await database.SaveChangesAsync(cancellationToken);
     }
 
-    /// <summary>Deletes a failed image and its files for good.</summary>
-    public async Task DiscardFailedAsync(int ownerId, Guid id, CancellationToken cancellationToken)
+    /// <summary>
+    /// Deletes an image and its files for good: a failed image discarded from the
+    /// queue, or a validated image deleted from the viewer. Its tag links go with it
+    /// (cascade); its tags stay, even when left without images.
+    /// </summary>
+    public async Task DeleteAsync(int ownerId, Guid id, CancellationToken cancellationToken)
     {
         var image = await FindAsync(ownerId, id, cancellationToken);
-        if (image.Status != ImageStatus.Failed)
+        if (image.Status is not (ImageStatus.Failed or ImageStatus.Validated))
         {
             throw new ApiProblemException(
                 StatusCodes.Status409Conflict,
                 ImageErrorCodes.NotDiscardable,
-                "The image cannot be discarded.",
-                "Only images that could not be processed can be discarded here.");
+                "The image cannot be deleted.",
+                "Only images in the gallery or that could not be processed can be deleted; reject queued images instead.");
         }
 
         var key = new ImageFileKey(image.OwnerId, image.Id, image.Extension);
@@ -290,6 +337,7 @@ internal sealed partial class ImageQueueService(
         var imageIds = rows.Select(row => row.Id).ToList();
         var duplicateIds = rows.Where(row => row.DuplicateId is not null).Select(row => row.DuplicateId!.Value).Distinct().ToList();
 
+        var today = timeZone.Today;
         var links = imageIds.Count == 0
             ? []
             : await database.ImageTags
@@ -299,19 +347,20 @@ internal sealed partial class ImageQueueService(
                 .Select(link => new
                 {
                     link.ImageId,
-                    Tag = new TagResponse(
+                    Tag = new ImageTagResponse(
                         link.Tag.Id,
                         link.Tag.Category,
                         link.Tag.Name,
                         link.Tag.Images.Count(other => other.Image.Status == ImageStatus.Validated),
-                        link.Tag.Stars.Count),
+                        link.Tag.Stars.Count,
+                        link.Tag.Stars.Any(star => star.Day == today)),
                 })
                 .ToListAsync(cancellationToken);
         var tagsByImage = links
             .GroupBy(link => link.ImageId)
             .ToDictionary(
                 group => group.Key,
-                group => (IReadOnlyList<TagResponse>)group
+                group => (IReadOnlyList<ImageTagResponse>)group
                     .Select(link => link.Tag)
                     .OrderBy(tag => tag.Category)
                     .ThenBy(tag => tag.Name, StringComparer.CurrentCultureIgnoreCase)

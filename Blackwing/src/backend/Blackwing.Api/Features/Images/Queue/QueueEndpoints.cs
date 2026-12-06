@@ -27,9 +27,12 @@ internal static class QueueEndpoints
         images.MapPost("/{id:guid}/restore", RestoreAsync)
             .AddEndpointFilter<AntiforgeryEndpointFilter>()
             .WithSummary("Undoes a reject during the grace period");
-        images.MapDelete("/{id:guid}", DiscardAsync)
+        images.MapPut("/{id:guid}/tags", ReplaceTagsAsync)
             .AddEndpointFilter<AntiforgeryEndpointFilter>()
-            .WithSummary("Discards an image that could not be processed");
+            .WithSummary("Replaces the tags of an image in the gallery");
+        images.MapDelete("/{id:guid}", DeleteAsync)
+            .AddEndpointFilter<AntiforgeryEndpointFilter>()
+            .WithSummary("Deletes an image in the gallery or one that could not be processed, for good");
         return images;
     }
 
@@ -104,13 +107,21 @@ internal static class QueueEndpoints
         return TypedResults.NoContent();
     }
 
-    private static async Task<IResult> DiscardAsync(
+    private static async Task<IResult> ReplaceTagsAsync(
+        Guid id,
+        ReplaceImageTagsRequest request,
+        ClaimsPrincipal principal,
+        ImageQueueService queue,
+        CancellationToken cancellationToken) =>
+        TypedResults.Ok(await queue.ReplaceTagsAsync(principal.GetUserId(), id, request.TagIds, cancellationToken));
+
+    private static async Task<IResult> DeleteAsync(
         Guid id,
         ClaimsPrincipal principal,
         ImageQueueService queue,
         CancellationToken cancellationToken)
     {
-        await queue.DiscardFailedAsync(principal.GetUserId(), id, cancellationToken);
+        await queue.DeleteAsync(principal.GetUserId(), id, cancellationToken);
         return TypedResults.NoContent();
     }
 }

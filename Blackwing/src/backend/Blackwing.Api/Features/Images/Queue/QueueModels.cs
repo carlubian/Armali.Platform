@@ -1,5 +1,5 @@
-using Blackwing.Api.Features.Tags;
 using Blackwing.Persistence.Images;
+using Blackwing.Persistence.Tags;
 
 namespace Blackwing.Api.Features.Images.Queue;
 
@@ -23,7 +23,16 @@ internal sealed record ImageResponse(
     DateTimeOffset? ValidatedAt,
     long QueueSeq,
     DuplicateResponse? Duplicate,
-    IReadOnlyList<TagResponse> Tags);
+    IReadOnlyList<ImageTagResponse> Tags);
+
+/// <summary>A tag of one image, with today's star for the viewer chips.</summary>
+internal sealed record ImageTagResponse(
+    Guid Id,
+    TagCategory Category,
+    string Name,
+    int ImageCount,
+    int StarCount,
+    bool StarredToday);
 
 /// <summary>
 /// One page of the queue in arrival order. <see cref="NextCursor"/> is the
@@ -45,3 +54,5 @@ internal sealed record FailedImageResponse(
     DateTimeOffset UploadedAt);
 
 internal sealed record ValidateImageRequest(IReadOnlyList<Guid>? TagIds);
+
+internal sealed record ReplaceImageTagsRequest(IReadOnlyList<Guid>? TagIds);

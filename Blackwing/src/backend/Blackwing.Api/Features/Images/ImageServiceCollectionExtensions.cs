@@ -1,4 +1,5 @@
 using Blackwing.Api.Features.Images.Delivery;
+using Blackwing.Api.Features.Images.Gallery;
 using Blackwing.Api.Features.Images.Processing;
 using Blackwing.Api.Features.Images.Queue;
 using Blackwing.Api.Features.Images.Uploads;
@@ -34,6 +35,7 @@ internal static class ImageServiceCollectionExtensions
         services.AddScoped<ImageQueueService>();
         services.AddScoped<RejectedImagePurger>();
         services.AddHostedService<RejectedImagePurgeWorker>();
+        services.AddScoped<GalleryService>();
 
         return services;
     }
@@ -43,6 +45,7 @@ internal static class ImageServiceCollectionExtensions
         var images = endpoints.MapApiGroup("images", "Images").RequireAuthorization();
         images.MapUploadEndpoints();
         images.MapDeliveryEndpoints();
+        images.MapGalleryEndpoints();
         images.MapQueueEndpoints();
         return endpoints;
     }

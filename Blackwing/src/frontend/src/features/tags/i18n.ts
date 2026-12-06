@@ -11,6 +11,9 @@ export const tags = {
   },
   input: {
     remove: 'Remove {{name}}',
+    restore: 'Restore {{name}}',
+    stars_one: '{{count}} star',
+    stars_other: '{{count}} stars',
     pinned: 'pinned',
     suggestions: '{{category}} suggestions',
     create: 'Create “{{name}}” in {{category}}',

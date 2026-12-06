@@ -45,7 +45,11 @@ describe('LauncherPage', () => {
     ]) {
       expect(tiles.getByRole('heading', { name })).toBeVisible()
     }
-    expect(tiles.getAllByText('Coming soon')).toHaveLength(1)
+    expect(tiles.queryByText('Coming soon')).toBeNull()
+    expect(tiles.getByRole('link', { name: /Gallery/ })).toHaveAttribute(
+      'href',
+      '/gallery',
+    )
     expect(tiles.getByText('312 tags')).toBeVisible()
     expect(tiles.getByText('1 tag')).toBeVisible()
     expect(tiles.getByText('184 to tag · 3 possible duplicates')).toBeVisible()

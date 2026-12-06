@@ -4,9 +4,10 @@ Phased plan for v1 plus the decision log. Requirements: `REQUIREMENTS.md`.
 Technical design: `ARCHITECTURE.md`. Each phase ends with green CI, updated docs,
 and something demonstrable end to end.
 
-Current phase: **Phase 5 – Gallery And Viewer** (not started). Phases 0 –
+Current phase: **Phase 6 – Operations And Acceptance** (not started). Phases 0 –
 Foundation, 1 – Domain, Persistence, And Storage, 2 – Upload, Processing, And
-Delivery, 3 – Processing Queue, and 4 – Tags And Stars are complete.
+Delivery, 3 – Processing Queue, 4 – Tags And Stars, and 5 – Gallery And Viewer
+are complete.
 
 ## Phases
 
@@ -82,7 +83,7 @@ and rejected images disappear permanently after the grace period.
 **Done when:** deleting a tag requeues exactly the images left without tags and
 merging preserves all links and star days.
 
-### Phase 5 – Gallery And Viewer
+### Phase 5 – Gallery And Viewer (done)
 
 - APIs: AND-filtered keyset gallery, month group counts, facets, position and
   neighbours, replace image tags, delete validated image.
@@ -165,9 +166,16 @@ deployed on the household server.
 | Resolved | Tags view API (Phase 4) | `GET /api/tags?category=&q=&sort=` (`name` or `stars`) returns the whole category (no paging at the 2,000-tag target) with cover, validated image count, star total and `starredToday`, the 27 letter counts (A–Z then `#`), and the three category counts. Covers load lazily in the browser. |
 | Resolved | Initials (Phase 4) | Taken from the normalized name, so accents and Ñ join their base letter (Á→A, Ñ→N); names not starting with a–z go to a `#` section after Z. |
 | Resolved | Most starred layout (Phase 4) | One flat grid ranked by stars, then validated images, then name; the letter bar and sections show only in A–Z. |
-| Resolved | Tag cards before the gallery (Phase 4) | Cards are not links until Phase 5 adds the filtered gallery. |
+| Resolved | Tag cards before the gallery (Phase 4) | Cards are not links until Phase 5 adds the filtered gallery. Since Phase 5 the card name is a stretched link to `/gallery?tag=<id>`; the star and the menu stay separate controls. |
 | Resolved | Rename conflict (Phase 4) | `PATCH /api/tags/{id}`; another tag's name answers `409 tag.name_taken` with `existingTagId`/`existingTagName`, and the dialog offers "Merge into … instead". A new spelling of the same name is allowed. |
 | Resolved | Merge and delete (Phase 4) | `POST /api/tags/{id}/merge` (`400 tag.merge_into_itself`, `400 tag.category_mismatch`) and `DELETE /api/tags/{id}` (returns `requeued`) lock the tags `FOR UPDATE` in one transaction. `GET /api/tags/{id}/deletion` previews stay/requeue counts with up to 8 requeue thumbnails; the card menu asks for it when opened. |
 | Resolved | Star API (Phase 4) | `PUT` / `DELETE /api/tags/{id}/star` set or take back today's (`Europe/Madrid`) star idempotently; the view patches the card in place without re-sorting. |
+| Resolved | Gallery address (Phase 5) | `/gallery?tag=<id>&tag=<id>&sort=oldest&image=<id>`; tags in the order added, defaults (newest, no image) left out. Tag ids that do not exist or are not the caller's are ignored by the API and dropped from the address. At most 20 filter tags. |
+| Resolved | Gallery API shape (Phase 5) | `GET /api/images/gallery` (keyset on `(effective_at, id)`, opaque cursor, page 120, max 200), `/gallery/summary` (total, `Europe/Madrid` month groups, resolved tags), `/gallery/facets` (co-occurring tags of one category, ranked by name-start match, stars, count), `GET /api/images/{id}/position` (rank, total, neighbours, `inFilter`). Raw SQL over the DbContext connection. |
+| Resolved | Viewer route (Phase 5) | An overlay over the gallery with `?image=<id>`, not a separate page: the grid keeps its scroll and loaded pages, Back or Esc closes it and focuses the thumbnail. |
+| Resolved | Edited image leaves the filter (Phase 5) | The viewer stays on the image and shows "No longer matches this filter"; ←/→ go to the neighbours by sort position among the matching images. The grid refreshes when the viewer closes. |
+| Resolved | Viewer tag editing (Phase 5) | Staged: removed tags stay struck through with Restore, a line sums up the change, nothing is sent until Save (Ctrl+Enter, one `PUT /api/images/{id}/tags`); Esc cancels. Inline tag creation as in the queue. At least one tag must stay. |
+| Resolved | Viewer delete (Phase 5) | `DELETE /api/images/{id}` also accepts validated images. After confirming, the viewer moves to the next image in the filter, or the previous one if it was the last, and closes when none is left. |
+| Resolved | Gallery performance check (Phase 5) | `scripts/seed-gallery.ps1` seeds 50k images / 2k tags and times the gallery statements (`-Benchmark`); results in `operations/gallery-performance.md` (all < 120 ms, first page ≤ 21 ms with three tags). No performance test in CI. |
 | Deferred | Transfer a collection when deleting an account | A future version lets an admin move the account's images, tags, and stars to another account as part of deletion. |
 | Deferred | Bulk download, manual cover, editable dates, HEIC, near-duplicates, sharing | Revisit after v1. |

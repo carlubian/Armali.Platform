@@ -3,8 +3,10 @@ import { MoreHorizontal, Star } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 
 import { formatNumber } from '@/app/i18n/formatters'
+import { galleryLink } from '@/features/gallery/api'
 import { thumbnailUrl } from '@/features/upload/api'
 
 import {
@@ -24,8 +26,9 @@ interface TagCardProps {
 
 /**
  * One tag of the Tags view: cover (or "No images yet"), name, validated image
- * count, today's star toggle, and the Rename / Merge / Delete menu. The cards are
- * not links yet: the filtered gallery arrives with the Gallery phase.
+ * count, today's star toggle, and the Rename / Merge / Delete menu. The whole
+ * card links to the gallery filtered by the tag (the name's link is stretched
+ * over the card; the star and the menu sit above it).
  */
 export function TagCard({ tag, starPending, onToggleStar, onAction }: TagCardProps) {
   const { t } = useTranslation('tags')
@@ -46,7 +49,11 @@ export function TagCard({ tag, starPending, onToggleStar, onAction }: TagCardPro
       )}
       <div className="bw-tag-card__body">
         <div className="bw-tag-card__text">
-          <h3 className="bw-tag-card__name">{tag.name}</h3>
+          <h3 className="bw-tag-card__name">
+            <Link className="bw-tag-card__link" to={galleryLink([tag.id])}>
+              {tag.name}
+            </Link>
+          </h3>
           <div className="bw-tag-card__count">
             {t('view.imageCount', {
               count: tag.imageCount,

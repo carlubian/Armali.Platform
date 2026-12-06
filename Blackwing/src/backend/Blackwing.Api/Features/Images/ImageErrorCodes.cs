@@ -14,6 +14,12 @@ internal static class ImageErrorCodes
     /// <summary>Validation needs at least one tag (400).</summary>
     public const string NoTags = "image.no_tags";
 
-    /// <summary>Only failed images can be discarded from the queue (409).</summary>
+    /// <summary>Only failed or validated images can be deleted; queued ones are rejected instead (409).</summary>
     public const string NotDiscardable = "image.not_discardable";
+
+    /// <summary>Editing the tags of an image that is not in the gallery (409).</summary>
+    public const string NotValidated = "image.not_validated";
+
+    /// <summary>A gallery cursor that this server did not issue (400).</summary>
+    public const string InvalidCursor = "gallery.invalid_cursor";
 }

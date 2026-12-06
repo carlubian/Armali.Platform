@@ -12,6 +12,7 @@ import {
 import { AppShell } from '@/components/shell/AppShell'
 import { AccountsPage } from '@/features/accounts/AccountsPage'
 import { LoginPage } from '@/features/auth/LoginPage'
+import { GalleryPage } from '@/features/gallery/GalleryPage'
 import { LauncherPage } from '@/features/launcher/LauncherPage'
 import { ProfilePage } from '@/features/profile/ProfilePage'
 import { QueuePage } from '@/features/queue/QueuePage'
@@ -82,6 +83,14 @@ export function AppRouter() {
           element={
             <FeatureBoundary>
               <QueuePage />
+            </FeatureBoundary>
+          }
+        />
+        <Route
+          path="gallery"
+          element={
+            <FeatureBoundary>
+              <GalleryPage />
             </FeatureBoundary>
           }
         />

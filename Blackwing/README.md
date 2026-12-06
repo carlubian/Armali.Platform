@@ -20,7 +20,7 @@ processing queue). See `docs/ROADMAP.md`.
 | `docs/REQUIREMENTS.md` | Functional requirements for v1 |
 | `docs/ARCHITECTURE.md` | Stack, data model, storage, deployment |
 | `docs/ROADMAP.md` | Phases and decision log |
-| `docs/operations/` | Local development and deployment runbooks |
+| `docs/operations/` | Local development, deployment, and gallery performance runbooks |
 | `AGENTS.md` | Working rules for coding agents |
 
 ## Stack

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, X } from 'lucide-react'
+import { Plus, RotateCcw, Star, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { KeyboardEvent, ReactNode, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -43,6 +43,24 @@ export interface TagChipInputProps {
   onRemove: (tag: Tag) => void
   inputRef?: Ref<HTMLInputElement>
   describedBy?: string
+  /**
+   * Where suggestions come from. Defaults to the category's tag search; the
+   * gallery filters pass the facets that still match the current filter.
+   * `queryKey` is the cache key prefix; the typed query is appended.
+   */
+  suggestions?: {
+    queryKey: readonly unknown[]
+    fetch: (query: string, signal?: AbortSignal) => Promise<Tag[]>
+  }
+  /** Offers "Create “x” in <Category>" (default). Filters only pick existing tags. */
+  allowCreate?: boolean
+  /** Shows the star total in suggestions and on chips (gallery filters). */
+  showStars?: boolean
+  /** A line above the suggestions, for example "Only tags that still match". */
+  listHeader?: ReactNode
+  /** Staged removals (viewer editing): struck through, with Restore. */
+  removed?: readonly Tag[]
+  onRestore?: (tag: Tag) => void
 }
 
 type Option =
@@ -97,6 +115,12 @@ export function TagChipInput({
   onRemove,
   inputRef,
   describedBy,
+  suggestions,
+  allowCreate = true,
+  showStars = false,
+  listHeader,
+  removed = [],
+  onRestore,
 }: TagChipInputProps) {
   const { t } = useTranslation('tags')
   const queryClient = useQueryClient()
@@ -110,14 +134,20 @@ export function TagChipInput({
   const query = tidyTagName(text)
   const debounced = useDebounced(query, debounceMs)
   const search = useQuery({
-    queryKey: tagSearchQueryKey(category, debounced),
-    queryFn: ({ signal }) => searchTags(category, debounced, signal, maxOptions + 4),
+    queryKey:
+      suggestions === undefined
+        ? tagSearchQueryKey(category, debounced)
+        : [...suggestions.queryKey, debounced],
+    queryFn: ({ signal }) =>
+      suggestions === undefined
+        ? searchTags(category, debounced, signal, maxOptions + 4)
+        : suggestions.fetch(debounced, signal),
     enabled: open,
     staleTime: 10_000,
   })
 
   const options = useMemo<Option[]>(() => {
-    const selected = new Set(tags.map((tag) => tag.id))
+    const selected = new Set([...tags, ...removed].map((tag) => tag.id))
     const recentMatches = recent
       .filter(
         ({ tag }) =>
@@ -147,11 +177,11 @@ export function TagChipInput({
       list.some(
         (option) => option.kind === 'tag' && normalizeTagName(option.tag.name) === key,
       )
-    if (key !== '' && !exists && query.length <= maxTagNameLength) {
+    if (allowCreate && key !== '' && !exists && query.length <= maxTagNameLength) {
       list.push({ kind: 'create', name: query })
     }
     return list
-  }, [category, query, recent, search.data, tags])
+  }, [allowCreate, category, query, recent, removed, search.data, tags])
 
   const expanded = open && options.length > 0
   const activeIndex = Math.min(active, Math.max(options.length - 1, 0))
@@ -258,6 +288,7 @@ export function TagChipInput({
               data-pinned={pinned || undefined}
             >
               {tag.name}
+              {showStars && <StarCount count={tag.starCount} />}
               {pinned && (
                 <span className="bw-tag-chip__pinned">{t('input.pinned')}</span>
               )}
@@ -274,6 +305,19 @@ export function TagChipInput({
             </span>
           )
         })}
+        {removed.map((tag) => (
+          <span key={tag.id} className="bw-tag-chip bw-tag-chip--removed">
+            <s>{tag.name}</s>
+            <button
+              type="button"
+              aria-label={t('input.restore', { name: tag.name })}
+              tabIndex={-1}
+              onClick={() => onRestore?.(tag)}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+            </button>
+          </span>
+        ))}
         <input
           ref={inputRef}
           id={id}
@@ -286,7 +330,9 @@ export function TagChipInput({
           autoComplete="off"
           spellCheck={false}
           value={text}
-          placeholder={tags.length === 0 ? placeholder : undefined}
+          placeholder={
+            tags.length === 0 && removed.length === 0 ? placeholder : undefined
+          }
           maxLength={maxTagNameLength * 2}
           disabled={creating}
           onChange={(event) => {
@@ -311,6 +357,11 @@ export function TagChipInput({
         className="bw-tag-input__list"
         hidden={!expanded}
       >
+        {expanded && listHeader != null && (
+          <li role="presentation" className="bw-tag-input__list-header">
+            {listHeader}
+          </li>
+        )}
         {expanded &&
           options.map((option, index) => (
             <li
@@ -333,6 +384,7 @@ export function TagChipInput({
               {option.kind === 'tag' ? (
                 <>
                   <Highlighted name={option.tag.name} query={query} />
+                  {showStars && <StarCount count={option.tag.starCount} />}
                   <span className="bw-tag-option__meta">
                     {option.imagesAgo !== undefined
                       ? t('input.usedAgo', { count: option.imagesAgo })
@@ -352,5 +404,17 @@ export function TagChipInput({
           ))}
       </ul>
     </div>
+  )
+}
+
+/** Star total beside a tag name (gallery filters). */
+function StarCount({ count }: { count: number }) {
+  const { t } = useTranslation('tags')
+  if (count === 0) return null
+  return (
+    <span className="bw-tag-stars" aria-label={t('input.stars', { count })}>
+      <Star size={12} aria-hidden="true" fill="currentColor" />
+      {formatNumber(count)}
+    </span>
   )
 }

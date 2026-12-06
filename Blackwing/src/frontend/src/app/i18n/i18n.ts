@@ -3,6 +3,7 @@ import { initReactI18next } from 'react-i18next'
 
 import { accounts } from '@/features/accounts/i18n'
 import { auth } from '@/features/auth/i18n'
+import { gallery } from '@/features/gallery/i18n'
 import { launcher } from '@/features/launcher/i18n'
 import { profile } from '@/features/profile/i18n'
 import { queue } from '@/features/queue/i18n'
@@ -24,6 +25,7 @@ export const resources = {
     upload,
     queue,
     tags,
+    gallery,
   },
 } as const
 

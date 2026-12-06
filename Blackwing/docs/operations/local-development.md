@@ -70,3 +70,9 @@ dotnet ef migrations add <Name> `
 The persistence project has a design-time factory, so no running database is
 needed. Run the formatter afterwards: generated files must pass the CI format
 gate. A unit test fails if the model has changes without a migration.
+
+## Gallery Performance Data
+
+`./scripts/seed-gallery.ps1` seeds a 50,000-image synthetic collection into an
+existing account of the development database, times the gallery queries, and
+removes it again. See `gallery-performance.md`.

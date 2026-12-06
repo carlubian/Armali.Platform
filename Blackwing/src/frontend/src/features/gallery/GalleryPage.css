@@ -1,0 +1,157 @@
+/* Gallery (REQUIREMENTS 6; design board "Gallery"). */
+.bw-gallery .bw-page__body {
+  gap: var(--space-7);
+}
+
+/* Filter card. */
+.bw-gallery__filters {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 22px 24px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--surface-card-solid);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.6) inset,
+    0 18px 48px -22px rgba(86, 74, 54, 0.34),
+    0 4px 14px -8px rgba(86, 74, 54, 0.16);
+}
+.bw-gallery__inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.bw-gallery__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+.bw-gallery__count {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 36px;
+  font-size: 15px;
+}
+.bw-gallery__count strong {
+  font-weight: 600;
+}
+.bw-gallery__muted {
+  color: var(--text-secondary);
+}
+.bw-gallery__sort {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-sm);
+}
+
+/* Month groups and thumbnails. */
+.bw-gallery__groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+.bw-gallery__month {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  /* Off-screen months skip layout and paint; the inline intrinsic size keeps
+     the scrollbar honest before they render. */
+  content-visibility: auto;
+}
+.bw-gallery__month-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.bw-gallery__month-head h2 {
+  margin: 0;
+}
+.bw-gallery__month-head span {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.bw-gallery__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--space-4);
+}
+.bw-thumb {
+  display: block;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface-sunken);
+  box-shadow: 0 4px 14px -8px rgba(86, 74, 54, 0.25);
+  cursor: zoom-in;
+  transition:
+    transform 240ms ease,
+    box-shadow 240ms ease;
+}
+.bw-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bw-thumb:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 0 0 1px rgba(22, 166, 166, 0.3),
+    0 8px 28px -8px rgba(22, 166, 166, 0.55);
+}
+.bw-thumb:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 3px var(--surface-card-solid),
+    0 0 0 6px var(--aqua-500);
+}
+.bw-gallery__sentinel {
+  display: flex;
+  justify-content: center;
+  min-height: 1px;
+}
+
+/* States and hints. */
+.bw-gallery__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-9) var(--space-4);
+  color: var(--text-secondary);
+  text-align: center;
+}
+.bw-gallery__state h2 {
+  font-size: var(--text-2xl);
+  color: var(--text-primary);
+}
+.bw-gallery__links {
+  display: flex;
+  gap: var(--space-5);
+  font-weight: 600;
+}
+.bw-gallery__hints {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+@media (max-width: 900px) {
+  .bw-gallery__inputs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
