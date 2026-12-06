@@ -1,0 +1,125 @@
+# Blackwing Roadmap
+
+Phased plan for v1 plus the decision log. Requirements: `REQUIREMENTS.md`.
+Technical design: `ARCHITECTURE.md`. Each phase ends with green CI, updated docs,
+and something demonstrable end to end.
+
+Current phase: **Phase 0 – Foundation** (not started).
+
+## Phases
+
+### Phase 0 – Foundation
+
+- Scaffold `Blackwing/` mirroring Segaris: `global.json`, build props, central
+  packages, `Blackwing.slnx`, `Blackwing.Api`, `Blackwing.Persistence`, test
+  projects, frontend workspace, scripts.
+- PostgreSQL via EF Core, auto-applied migrations, health checks, Serilog,
+  ProblemDetails, OpenAPI.
+- Identity cookie auth, antiforgery, seeded admin, login/logout, change own
+  password; admin account management (list, create, rename, reset password,
+  delete with self/last-admin guards).
+- Frontend shell: Armali tokens and base components, i18n, router, login page,
+  top bar (profile, sign out, admin link), launcher with placeholder tiles,
+  accounts page, error/404 states.
+- Dockerfiles, Compose (local + production), Caddy config, smoke test.
+- Replace the leftover `blackwing-*.yml` workflows with new validation and
+  publication workflows.
+
+**Done when:** an admin can log in, create a user, and that user can log in and
+see the empty launcher, locally and in Compose; CI is green.
+
+### Phase 1 – Domain, Persistence, And Storage
+
+- Entities `Image`, `Tag`, `ImageTag`, `TagStar`, `UploadJob`; migration with
+  the indexes from the architecture document.
+- Tag name normalization and uniqueness; per-owner scoping helpers.
+- `IImageStore` local implementation (atomic writes, sharded paths).
+- Integration-test fixture with Testcontainers PostgreSQL and a temp storage
+  root.
+
+**Done when:** persistence and storage are covered by tests; no UI change.
+
+### Phase 2 – Upload, Processing, And Delivery
+
+- Streaming upload endpoint with size/format validation and SHA-256.
+- Persistent work queue + worker: EXIF capture date (MetadataExtractor),
+  NetVips derivatives with orientation, Pending/Failed transitions, restart
+  recovery.
+- Delivery endpoints for thumb/preview/original (owner-only, ETag, caching,
+  range).
+- Frontend: Upload page with dropzone, upload manager context (concurrency,
+  progress, retry, ETA), global top-bar indicator, "Ready to tag" panel.
+
+**Done when:** a 200-file batch uploads and processes; failures are visible and
+retryable; derivatives display correctly for rotated photos.
+
+### Phase 3 – Processing Queue
+
+- APIs: queue listing (arrival order, cursor), image detail with duplicate info,
+  set tags, validate, reject, restore, discard failed; purge job.
+- Tag essentials needed by the queue: create tag, prefix search with ranking.
+- Frontend: Queue screen with strip, three `TagChipInput`s, inline creation,
+  pinned tag, copy from previous, skip, validate/reject with undo toast,
+  blocked-validation state, duplicate Compare view, full keyboard map.
+- Launcher queue badge and tile counts.
+
+**Done when:** a user can tag and validate a full batch using only the keyboard,
+and rejected images disappear permanently after the grace period.
+
+### Phase 4 – Tags And Stars
+
+- APIs: list per category (search, A–Z / most starred, letter counts, covers),
+  rename, merge, delete with requeue preview and execution, star toggle for
+  today.
+- Frontend: Tags view (category tabs, search, sort, letter bar, cards, menu),
+  New tag, Rename / Merge / Delete dialogs (with the requeue preview), star
+  toggles; launcher People/Places/Topics tiles.
+
+**Done when:** deleting a tag requeues exactly the images left without tags and
+merging preserves all links and star days.
+
+### Phase 5 – Gallery And Viewer
+
+- APIs: AND-filtered keyset gallery, month group counts, facets, position and
+  neighbours, replace image tags, delete validated image.
+- Frontend: Gallery (URL-backed filters, facet autocomplete, sort, month
+  groups, infinite scroll, keyboard focus), Viewer (navigation in filter,
+  preload, tag chips with filter/Ctrl+click/star, download, delete), Viewer tag
+  editing with staged changes.
+
+**Done when:** filtering by several tags on a 50k-image seeded collection meets
+the performance target and every viewer shortcut works.
+
+### Phase 6 – Operations And Acceptance
+
+- Backup job (pg_dump + incremental originals mirror), restore runbook,
+  derivative regeneration command, orphan-file sweep.
+- Account deletion removes files.
+- Security review (ownership on every endpoint, upload hardening), performance
+  check with seeded data, accessibility pass (axe), full-flow Playwright test
+  (upload → queue → gallery → viewer → tag delete → requeue).
+- Operations docs under `docs/operations/`; acceptance record mapping each
+  requirement to its test or manual check.
+
+**Done when:** acceptance record is complete and the production Compose stack is
+deployed on the household server.
+
+## Decision Log
+
+| Status | Decision | Resolution |
+| --- | --- | --- |
+| Resolved | Users and privacy | Multiple users, fully isolated collections (admins cannot see others' images); admin-created accounts, no self-registration. |
+| Resolved | Tag categories | Fixed: People, Places, Topics. |
+| Resolved | Duplicates | Exact SHA-256 match within the owner's pending + validated images; flagged in the queue, never blocked. Near-duplicates out of scope. |
+| Resolved | Upload limits and formats | JPEG, PNG, WebP; 50 MB per file; 200 files per batch. No HEIC in v1. |
+| Resolved | Deleting validated images | Allowed from the viewer with confirmation; permanent. |
+| Resolved | Download | Single original only. Bulk ZIP deferred. |
+| Resolved | Tag cover | Automatic: most recent validated image of the tag. Manual choice deferred. |
+| Resolved | Capture date | From EXIF; not editable in v1. |
+| Resolved | UI language | English with i18next ready for more languages. |
+| Resolved | Backups | pg_dump + incremental mirror of originals in `backups/`, copied off-server by the household backup service; derivatives regenerated. |
+| Resolved | Stack | Segaris stack: .NET 10, ASP.NET Core Minimal APIs, EF Core, PostgreSQL only, Identity cookies; React 19 + Vite + TanStack Query + Armali design system. |
+| Resolved | Image processing library | NetVips (libvips, MIT) for decoding/derivatives; MetadataExtractor for EXIF. |
+| Resolved | Queue order | Arrival order (FIFO). Gallery order uses the effective (capture or upload) date. |
+| Resolved | Reject grace | 8 s undo in the UI; server purge after 30 s. |
+| Deferred | Bulk download, manual cover, editable dates, HEIC, near-duplicates, sharing | Revisit after v1. |
