@@ -10,11 +10,29 @@ public abstract class ApiTestBase(PostgresContainerFixture postgres) : IAsyncLif
 
     public Task InitializeAsync()
     {
-        Factory = new BlackwingApiFactory(postgres);
+        Factory = new BlackwingApiFactory(Postgres);
         return Task.CompletedTask;
     }
 
     public async Task DisposeAsync() => await Factory.DisposeAsync();
+
+    protected PostgresContainerFixture Postgres { get; } = postgres;
+
+    /// <summary>Creates a signed-in client for a new account of role User.</summary>
+    protected async Task<ApiClient> SignedInUserAsync(string userName, BlackwingApiFactory? factory = null)
+    {
+        var host = factory ?? Factory;
+        const string password = "User-Password-1";
+        using (var admin = host.CreateApiClient())
+        {
+            await admin.SignInAsync(BlackwingApiFactory.AdminUserName, BlackwingApiFactory.AdminPassword);
+            await CreateAccountAsync(admin, userName, password);
+        }
+
+        var client = host.CreateApiClient();
+        await client.SignInAsync(userName, password);
+        return client;
+    }
 
     protected async Task<ApiClient> SignedInAdminAsync()
     {

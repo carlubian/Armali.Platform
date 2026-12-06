@@ -4,8 +4,9 @@ Phased plan for v1 plus the decision log. Requirements: `REQUIREMENTS.md`.
 Technical design: `ARCHITECTURE.md`. Each phase ends with green CI, updated docs,
 and something demonstrable end to end.
 
-Current phase: **Phase 2 – Upload, Processing, And Delivery** (not started).
-Phases 0 – Foundation and 1 – Domain, Persistence, And Storage are complete.
+Current phase: **Phase 3 – Processing Queue** (not started). Phases 0 –
+Foundation, 1 – Domain, Persistence, And Storage, and 2 – Upload, Processing,
+And Delivery are complete.
 
 ## Phases
 
@@ -40,7 +41,7 @@ see the empty launcher, locally and in Compose; CI is green.
 
 **Done when:** persistence and storage are covered by tests; no UI change.
 
-### Phase 2 – Upload, Processing, And Delivery
+### Phase 2 – Upload, Processing, And Delivery (done)
 
 - Streaming upload endpoint with size/format validation and SHA-256.
 - Persistent work queue + worker: EXIF capture date (MetadataExtractor),
@@ -50,6 +51,8 @@ see the empty launcher, locally and in Compose; CI is green.
   range).
 - Frontend: Upload page with dropzone, upload manager context (concurrency,
   progress, retry, ETA), global top-bar indicator, "Ready to tag" panel.
+- Upload and processing status endpoints; launcher Upload tile enabled; the
+  "Start tagging" action stays disabled until the queue lands in Phase 3.
 
 **Done when:** a 200-file batch uploads and processes; failures are visible and
 retryable; derivatives display correctly for rotated photos.
@@ -140,5 +143,13 @@ deployed on the household server.
 | Resolved | Same-owner links (Phase 1) | `image_tags` carries `owner_id` in composite foreign keys to images and tags, so cross-collection links are impossible at the database level. |
 | Resolved | Queue order source (Phase 1) | Global PostgreSQL sequence `image_queue_seq` as the column default; requeue assigns `nextval` again. |
 | Resolved | Upload job shape (Phase 1) | One job per image (unique), `attempts`, `available_at` (back-off), `locked_until` (lease for crash recovery), `last_error`. |
+| Resolved | Upload wire format (Phase 2) | Raw file body (`application/octet-stream`) with the name percent-encoded in `X-File-Name`; no multipart parsing. `202` with the image id; `413 image.too_large`; `415 image.unsupported_format`. |
+| Resolved | Batch limit (Phase 2) | Enforced by the browser (the server has no batch concept): at most 200 files still to send; extra files are reported and not added. |
+| Resolved | Processing visibility (Phase 2) | Each upload row polls `GET /api/images/status` (≤200 ids) until its image is `Pending` (row shows the real thumbnail) or `Failed` (row shows the reason). `GET /api/images/summary` feeds "Ready to tag". Discarding failed images arrives with the queue (Phase 3). |
+| Resolved | EXIF capture time zone (Phase 2) | Use the matching `OffsetTime*` tag when present; otherwise read the EXIF wall-clock time as `Europe/Madrid`. |
+| Resolved | Processing retries (Phase 2) | Undecodable or over-limit files fail at once. Transient errors retry after 30 s, 2 min, 10 min, 30 min; the fifth failed attempt marks the image `Failed`. 5-minute lease for crash recovery. |
+| Resolved | Pixel limit (Phase 2) | 100 megapixels, checked from the header before decoding. |
+| Resolved | Derivatives (Phase 2) | WebP q82, sRGB, metadata stripped, never enlarged; thumbnail 400 px and preview 2048 px on the long edge; width/height stored as displayed (orientation applied). |
+| Resolved | Delivery caching (Phase 2) | Derivatives `private, max-age=31536000, immutable`; originals `private, no-cache` with range support. Delivery endpoints validate the session without re-issuing its cookie (a re-issued cookie would force `no-store`). |
 | Deferred | Transfer a collection when deleting an account | A future version lets an admin move the account's images, tags, and stars to another account as part of deletion. |
 | Deferred | Bulk download, manual cover, editable dates, HEIC, near-duplicates, sharing | Revisit after v1. |

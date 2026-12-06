@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Blackwing.IntegrationTests.Infrastructure;
 
@@ -14,12 +16,22 @@ public sealed class BlackwingApiFactory : WebApplicationFactory<Program>
     public const string AdminPassword = "RootAdmin-Password1";
 
     private readonly string connectionString;
+    private readonly IReadOnlyDictionary<string, string?> settings;
+    private readonly Action<IServiceCollection>? configureServices;
     private readonly string storageRoot = Path.Combine(Path.GetTempPath(), $"blackwing-tests-{Guid.NewGuid():N}");
 
-    public BlackwingApiFactory(PostgresContainerFixture postgres)
+    /// <param name="postgres">The shared container; the host gets its own database in it.</param>
+    /// <param name="settings">Extra configuration values (override the defaults below).</param>
+    /// <param name="configureServices">Test-only service replacements.</param>
+    public BlackwingApiFactory(
+        PostgresContainerFixture postgres,
+        IReadOnlyDictionary<string, string?>? settings = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         ArgumentNullException.ThrowIfNull(postgres);
         connectionString = postgres.CreateDatabaseConnectionString();
+        this.settings = settings ?? new Dictionary<string, string?>(StringComparer.Ordinal);
+        this.configureServices = configureServices;
     }
 
     public string StorageRoot => storageRoot;
@@ -30,16 +42,27 @@ public sealed class BlackwingApiFactory : WebApplicationFactory<Program>
         builder.ConfigureAppConfiguration((_, configuration) =>
         {
             configuration.Sources.Clear();
-            configuration.AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal)
+            var values = new Dictionary<string, string?>(StringComparer.Ordinal)
             {
                 ["ConnectionStrings:Blackwing"] = connectionString,
                 ["Blackwing:Storage:ImagesPath"] = Path.Combine(storageRoot, "images"),
                 ["Blackwing:Storage:DataProtectionKeysPath"] = Path.Combine(storageRoot, "keys"),
                 ["Blackwing:Identity:Bootstrap:UserName"] = AdminUserName,
                 ["Blackwing:Identity:Bootstrap:Password"] = AdminPassword,
+                ["Blackwing:Processing:PollInterval"] = "00:00:00.200",
                 ["Logging:LogLevel:Default"] = "Warning",
-            });
+            };
+            foreach (var (key, value) in settings)
+            {
+                values[key] = value;
+            }
+
+            configuration.AddInMemoryCollection(values);
         });
+        if (configureServices is not null)
+        {
+            builder.ConfigureTestServices(configureServices);
+        }
     }
 
     public override async ValueTask DisposeAsync()

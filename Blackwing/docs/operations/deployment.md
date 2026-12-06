@@ -36,8 +36,10 @@ starts after that.
 (`blackwing-smoke`, port 15526, temporary storage). It checks the SPA and its
 fallback route, that `/api/session` returns 401 when signed out, that the
 administrator can sign in and create a user, and that the new user can sign in
-with the `User` role and is refused account management. CI runs it on every
-Blackwing change.
+with the `User` role and is refused account management, and that the user can
+upload a small JPEG with an EXIF orientation that libvips processes inside the
+container (rotated size, WebP thumbnail, refused to another account). CI runs it
+on every Blackwing change.
 
 ```bash
 ./scripts/compose-smoke-test.sh

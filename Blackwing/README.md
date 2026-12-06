@@ -6,10 +6,12 @@ filter, and download them. Each user's collection is fully private.
 
 ## Status
 
-Phase 0 (foundation) and Phase 1 (domain, persistence, and storage) are
-complete: sign-in, account management, the application shell with a placeholder
-launcher, containers, CI, plus the image/tag/star schema and the local image
-store. Next is Phase 2 (upload, processing, and delivery). See `docs/ROADMAP.md`.
+Phases 0 (foundation), 1 (domain, persistence, and storage), and 2 (upload,
+processing, and delivery) are complete: sign-in, account management, the
+application shell and launcher, containers, CI, the image/tag/star schema and
+local image store, plus batch uploads with background processing (EXIF capture
+date, libvips derivatives) and owner-only image delivery. Next is Phase 3 (the
+processing queue). See `docs/ROADMAP.md`.
 
 ## Documentation
 
@@ -30,7 +32,7 @@ Docker Compose; the frontend's Caddy serves the SPA and proxies `/api`.
 ## Layout
 
 ```text
-src/backend/Blackwing.Api/           ASP.NET Core host (Platform/, Features/Auth, Accounts, Images/Storage)
+src/backend/Blackwing.Api/           ASP.NET Core host (Platform/, Features/Auth, Accounts, Images/{Storage,Uploads,Processing,Delivery})
 src/backend/Blackwing.Persistence/   DbContext, entities (Images/, Tags/, Ownership/), migrations (PostgreSQL, snake_case)
 src/frontend/                        React SPA, Caddyfile and frontend Dockerfile
 tests/backend/Blackwing.UnitTests/

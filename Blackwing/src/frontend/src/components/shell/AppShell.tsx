@@ -5,6 +5,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { useSession } from '@/app/session/SessionContext'
 import { Avatar, IconButton, Toast, Tooltip } from '@/components/ui'
+import { UploadIndicator } from '@/features/upload/UploadIndicator'
 
 import { BrandMark } from './BrandMark'
 import './AppShell.css'
@@ -49,6 +50,7 @@ export function AppShell() {
           )}
         </div>
         <div className="bw-topbar__right">
+          <UploadIndicator />
           {isAdmin && (
             <Tooltip label={t('shell.accounts')} side="bottom">
               <IconButton

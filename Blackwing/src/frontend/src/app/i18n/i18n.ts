@@ -5,6 +5,7 @@ import { accounts } from '@/features/accounts/i18n'
 import { auth } from '@/features/auth/i18n'
 import { launcher } from '@/features/launcher/i18n'
 import { profile } from '@/features/profile/i18n'
+import { upload } from '@/features/upload/i18n'
 
 import { platform } from './resources'
 
@@ -12,7 +13,7 @@ export const fallbackLanguage = 'en-GB'
 
 /** One namespace per feature; `platform` holds the shell and shared strings. */
 export const resources = {
-  [fallbackLanguage]: { platform, auth, launcher, accounts, profile },
+  [fallbackLanguage]: { platform, auth, launcher, accounts, profile, upload },
 } as const
 
 void i18n.use(initReactI18next).init({

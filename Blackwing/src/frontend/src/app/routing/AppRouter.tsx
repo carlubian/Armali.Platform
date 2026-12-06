@@ -14,6 +14,8 @@ import { AccountsPage } from '@/features/accounts/AccountsPage'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { LauncherPage } from '@/features/launcher/LauncherPage'
 import { ProfilePage } from '@/features/profile/ProfilePage'
+import { UploadManagerProvider } from '@/features/upload/UploadManagerContext'
+import { UploadPage } from '@/features/upload/UploadPage'
 
 function ProtectedRoutes() {
   const { status, refresh } = useSession()
@@ -21,7 +23,13 @@ function ProtectedRoutes() {
   if (status === 'unavailable')
     return <ServiceUnavailable onRetry={() => void refresh()} />
   if (status === 'unauthenticated') return <Navigate to="/login" replace />
-  return <AppShell />
+  // The upload manager outlives page changes, so a batch keeps going (and stays
+  // visible in the top bar) while the user moves around the app.
+  return (
+    <UploadManagerProvider>
+      <AppShell />
+    </UploadManagerProvider>
+  )
 }
 
 function AdminOnly({ children }: { children: ReactNode }) {
@@ -56,6 +64,14 @@ export function AppRouter() {
           element={
             <FeatureBoundary>
               <ProfilePage />
+            </FeatureBoundary>
+          }
+        />
+        <Route
+          path="upload"
+          element={
+            <FeatureBoundary>
+              <UploadPage />
             </FeatureBoundary>
           }
         />

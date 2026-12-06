@@ -58,6 +58,19 @@ internal static class AuthServiceCollectionExtensions
             options.Cookie.SecurePolicy = CookieSecurePolicy.None;
             options.ExpireTimeSpan = TimeSpan.FromHours(12);
             options.SlidingExpiration = true;
+            options.Events.OnValidatePrincipal = async context =>
+            {
+                await SecurityStampValidator.ValidatePrincipalAsync(context);
+
+                // Validating the stamp re-issues the cookie, and a re-issued cookie
+                // forces "Cache-Control: no-store". Cacheable responses (image
+                // files) keep the check but skip the renewal.
+                if (context.ShouldRenew
+                    && context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<SkipSessionRenewalMetadata>() is not null)
+                {
+                    context.ShouldRenew = false;
+                }
+            };
             options.Events.OnRedirectToLogin = context =>
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;

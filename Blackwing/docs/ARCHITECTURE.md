@@ -130,10 +130,15 @@ an orphan sweep runs in the maintenance job.
 ### 2.3 Upload And Processing
 
 1. `POST /api/images/uploads` — one file per request (the browser parallelises).
-   The body is streamed to `staging/` while computing SHA-256; limits are
-   enforced while streaming (50 MB). Magic bytes decide the format
-   (JPEG/PNG/WebP only). The request returns `202` with the image id; the row is
-   created in `Processing` with the next `queue_seq`.
+   The body is the raw file (`application/octet-stream`, no multipart form) and
+   the original name travels percent-encoded (UTF-8) in `X-File-Name`; the name
+   is reduced to its last path segment, stripped of control characters, and
+   shortened to 255 characters keeping the extension. The body is streamed to
+   `staging/` while computing SHA-256; the 50 MB limit is enforced while
+   streaming (`413 image.too_large`; Kestrel's own body limit is lifted for this
+   endpoint). Magic bytes decide the format (JPEG/PNG/WebP only, else
+   `415 image.unsupported_format`). The request returns `202` with the image id;
+   the row is created in `Processing` with the next `queue_seq`.
 2. A persistent work item (`upload_jobs` table) is enqueued in the same
    transaction. A `BackgroundService` worker claims items with
    `FOR UPDATE SKIP LOCKED`, so processing survives restarts.
@@ -141,7 +146,30 @@ an orphan sweep runs in the maintenance job.
    decodes with **NetVips** (libvips; MIT) with a pixel-count limit, applies EXIF
    orientation, writes thumbnail and preview WebP, moves the original into
    `originals/`, and sets status `Pending` (or `Failed` with a reason).
-4. Duplicate flag is computed on read (`EXISTS` same owner + sha256, other id,
+   - Capture date: `DateTimeOriginal`, else `DateTimeDigitized`, else `DateTime`;
+     the matching `OffsetTime*` tag gives the offset when present, otherwise the
+     wall-clock time is read as `Europe/Madrid`. Stored in UTC.
+   - Width and height are the displayed size (orientations 5–8 swap them).
+   - Derivatives: WebP quality 82, converted to sRGB, all metadata stripped (no
+     GPS in derivatives), never enlarged; the thumbnail is rendered from the
+     in-memory preview so the original is decoded once.
+   - Limits: 100 megapixels (header check before any pixel is decoded).
+   - Failures: an undecodable or over-limit file is `Failed` at once. Other
+     errors (I/O, disk) are retried with back-off 30 s, 2 min, 10 min, 30 min;
+     after the fifth attempt the image is `Failed`. The job row is deleted when
+     the image leaves `Processing`.
+   - Concurrency: `WorkerCount` loops (default 2), each claiming with one
+     `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED) RETURNING`. A claim
+     sets a 5-minute lease; a crashed worker's job is claimable again when the
+     lease ends, and a graceful shutdown hands the job back immediately. An
+     upload wakes idle workers; otherwise they poll every 10 s.
+   - Settings live in `Blackwing:Processing` (`ImageProcessingOptions`); every
+     value has a production default.
+4. Progress: `GET /api/images/status?id=…` (up to 200 ids; unknown or foreign
+   ids are omitted) returns status, failure reason, and size per image, and
+   `GET /api/images/summary` counts the caller's processing, pending, and failed
+   images (the "Ready to tag" panel).
+5. Duplicate flag is computed on read (`EXISTS` same owner + sha256, other id,
    status Pending/Validated), so it stays correct when the other copy is
    rejected or deleted.
 
@@ -180,9 +208,16 @@ Native dependency: `NetVips.Native.linux-x64` is bundled in the backend image;
 
 - `GET /api/images/{id}/thumb`, `/preview`, `/original` (attachment with the
   original file name, RFC 5987 encoded).
-- Owner-only authorization; `ETag` from the image id + variant; derivatives
-  `Cache-Control: private, max-age=31536000, immutable`; originals support HTTP
-  range requests. Files are streamed (`PhysicalFile`), never buffered.
+- Owner-only authorization; only `Pending` and `Validated` images are served
+  (others answer `404`). `ETag` from the image id + variant; derivatives
+  `Cache-Control: private, max-age=31536000, immutable`; originals
+  `private, no-cache` (revalidated through the ETag, so a deleted image is not
+  served from cache) and support HTTP range requests. Files are streamed
+  (`PhysicalFile`), never buffered.
+- The session cookie is re-issued on every request (the security stamp is
+  validated each time), and a re-issued cookie forces `Cache-Control: no-store`.
+  Delivery endpoints carry `SkipSessionRenewalMetadata`: the session is still
+  validated but the cookie is not renewed there, so their caching headers hold.
 
 ## 3. Frontend
 
@@ -196,10 +231,14 @@ Native dependency: `NetVips.Native.linux-x64` is bundled in the backend image;
   portal). Blackwing-specific components: `TagChipInput` (chips + autocomplete +
   create), `TagChip` (with star toggle), `ThumbnailGrid` (virtualised by month
   groups), `Viewer`, `UploadDropzone`.
-- **Upload manager**: a context mounted at the app root owns the file list,
-  concurrency (3 parallel uploads with `XMLHttpRequest` progress), retry, and
-  ETA, so progress survives navigation and feeds the top-bar indicator.
-  `beforeunload` warns while files remain.
+- **Upload manager**: a framework-free store (`UploadManager`, read with
+  `useSyncExternalStore`) provided around the signed-in shell owns the file
+  list, concurrency (3 parallel uploads with `XMLHttpRequest` progress), retry,
+  and ETA (measured throughput), so progress survives navigation and feeds the
+  top-bar indicator. It refuses unsupported or oversized files before sending,
+  keeps at most 200 files still to send, and polls `/api/images/status` every
+  2 s until accepted files leave `Processing`. `beforeunload` warns while files
+  remain to be sent.
 - Queue session state (pinned tags, recently used tags, previous tag set,
   skipped ids) lives in a reducer persisted to `sessionStorage`.
 - Keyboard shortcuts via a small scoped hotkey hook; shortcuts are disabled

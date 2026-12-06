@@ -62,7 +62,11 @@ async function parseProblem(response: Response): Promise<ProblemDetails | undefi
   }
 }
 
-async function getCsrfToken(signal?: AbortSignal): Promise<string> {
+/**
+ * The antiforgery token for state-changing requests made outside `apiRequest`
+ * (uploads use `XMLHttpRequest` for progress events).
+ */
+export async function getCsrfToken(signal?: AbortSignal): Promise<string> {
   if (csrfToken !== null) return csrfToken
 
   let response: Response
@@ -142,6 +146,15 @@ export async function apiRequest<T>(
 
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
+}
+
+/** Parses a problem response body (JSON text) without throwing. */
+export function parseProblemText(text: string): ProblemDetails | undefined {
+  try {
+    return JSON.parse(text) as ProblemDetails
+  } catch {
+    return undefined
+  }
 }
 
 export function resetCsrfToken(): void {

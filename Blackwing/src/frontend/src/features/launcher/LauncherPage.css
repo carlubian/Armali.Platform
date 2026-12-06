@@ -19,6 +19,30 @@
 .bw-tile[data-state='coming-soon'] {
   cursor: default;
 }
+.bw-tile-item {
+  display: flex;
+}
+.bw-tile--link {
+  flex: 1;
+  color: var(--text-primary);
+  text-decoration: none;
+  transition:
+    transform 240ms ease,
+    box-shadow 240ms ease;
+}
+.bw-tile--link:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 0 0 1px rgba(22, 166, 166, 0.3),
+    0 8px 28px -8px rgba(22, 166, 166, 0.55);
+}
+.bw-tile--link:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.bw-tile__open {
+  color: var(--aqua-700);
+}
 .bw-tile__icon {
   display: flex;
   align-items: center;

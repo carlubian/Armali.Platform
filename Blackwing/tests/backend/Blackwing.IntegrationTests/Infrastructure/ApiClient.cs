@@ -31,6 +31,50 @@ public sealed class ApiClient(HttpClient http) : IDisposable
 
     public Task<HttpResponseMessage> DeleteAsync(string url) => SendAsync(HttpMethod.Delete, url);
 
+    /// <summary>Uploads one file the way the SPA does: raw body, percent-encoded name header.</summary>
+    public async Task<HttpResponseMessage> UploadAsync(byte[] content, string fileName = "IMG_0001.jpg")
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var token = await GetAntiforgeryTokenAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/images/uploads");
+        request.Headers.Add("X-CSRF-TOKEN", token);
+        request.Headers.Add("X-File-Name", Uri.EscapeDataString(fileName));
+        request.Content = new ByteArrayContent(content);
+        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        return await Http.SendAsync(request);
+    }
+
+    /// <summary>Uploads a file and returns the new image id (asserting 202).</summary>
+    public async Task<Guid> UploadImageAsync(byte[] content, string fileName = "IMG_0001.jpg")
+    {
+        using var response = await UploadAsync(content, fileName);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return body.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>Polls the status endpoint until the image leaves <c>Processing</c>.</summary>
+    public async Task<JsonElement> WaitForProcessingAsync(Guid imageId, TimeSpan? timeout = null)
+    {
+        var deadline = DateTimeOffset.UtcNow + (timeout ?? TimeSpan.FromSeconds(30));
+        while (true)
+        {
+            var statuses = await GetJsonAsync($"/api/images/status?id={imageId}");
+            var status = Assert.Single(statuses.EnumerateArray());
+            if (status.GetProperty("status").GetString() != "Processing")
+            {
+                return status;
+            }
+
+            if (DateTimeOffset.UtcNow > deadline)
+            {
+                Assert.Fail($"Image {imageId} was still processing after the timeout.");
+            }
+
+            await Task.Delay(100);
+        }
+    }
+
     public Task<HttpResponseMessage> GetAsync(string url) => Http.GetAsync(new Uri(url, UriKind.Relative));
 
     public async Task SignInAsync(string userName, string password)

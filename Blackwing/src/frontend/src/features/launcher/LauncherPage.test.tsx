@@ -25,6 +25,10 @@ describe('LauncherPage', () => {
     ]) {
       expect(tiles.getByRole('heading', { name })).toBeVisible()
     }
-    expect(tiles.getAllByText('Coming soon')).toHaveLength(6)
+    expect(tiles.getAllByText('Coming soon')).toHaveLength(5)
+    expect(tiles.getByRole('link', { name: /Upload/ })).toHaveAttribute(
+      'href',
+      '/upload',
+    )
   })
 })

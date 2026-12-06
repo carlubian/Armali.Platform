@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 #
 # Build and start the full Blackwing stack in an isolated Compose project,
-# verify routing, readiness, and the Phase 0 flow through the public port
-# (administrator signs in, creates a user, the user signs in), then tear down.
+# verify routing, readiness, and the main flows through the public port
+# (administrator signs in, creates a user, the user signs in, uploads an image
+# that libvips processes, and downloads its thumbnail), then tear down.
 #
-# Requirements: Docker with the Compose plugin, curl.
+# Requirements: Docker with the Compose plugin, curl, base64.
 
 set -euo pipefail
 
@@ -110,6 +111,37 @@ curl -fsS -b "${USER_JAR}" "${base}/api/session" | grep -q '"role":"User"' \
   || fail "The new user's session did not report the User role."
 status="$(curl -s -o /dev/null -w '%{http_code}' -b "${USER_JAR}" "${base}/api/accounts")"
 [[ "${status}" == "403" ]] || fail "A regular user reached account management (${status})."
+
+echo "--- The user uploads an image and it is processed ---"
+# 24x16 JPEG with EXIF orientation 6: exercises libvips inside the container.
+SAMPLE="${WORK_DIR}/sample.jpg"
+base64 -d > "${SAMPLE}" <<'JPEG'
+/9j/4QC8RXhpZgAASUkqAAgAAAAGABIBAwABAAAABgAAABoBBQABAAAAVgAAABsBBQABAAAAXgAAACgBAwABAAAAAgAAABMCAwABAAAAAQAAAGmHBAABAAAAZgAAAAAAAAA4YwAA6AMAADhjAADoAwAABgAAkAcABAAAADAyMTABkQcABAAAAAECAwAAoAcABAAAADAxMDABoAMAAQAAAP//AAACoAQAAQAAABgAAAADoAQAAQAAABAAAAAAAAAA/9sAQwANCQoLCggNCwoLDg4NDxMgFRMSEhMnHB4XIC4pMTAuKS0sMzpKPjM2RjcsLUBXQUZMTlJTUjI+WmFaUGBKUVJP/9sAQwEODg4TERMmFRUmTzUtNU9PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09P/8AAEQgAEAAYAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/aAAwDAQACEQMRAD8Ap0UUV6J88FFFFAH/2Q==
+JPEG
+token="$(csrf "${USER_JAR}")"
+UPLOAD_BODY="${WORK_DIR}/upload.json"
+status="$(curl -sS -o "${UPLOAD_BODY}" -w '%{http_code}' -c "${USER_JAR}" -b "${USER_JAR}" \
+  -H "X-CSRF-TOKEN: ${token}" -H 'X-File-Name: smoke%20test.jpg' \
+  -H 'Content-Type: application/octet-stream' \
+  --data-binary "@${SAMPLE}" "${base}/api/images/uploads")"
+[[ "${status}" == "202" ]] || fail "The upload returned ${status}; expected 202."
+image_id="$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "${UPLOAD_BODY}")"
+[[ -n "${image_id}" ]] || fail "The upload response carried no image id."
+
+image_status=""
+for _ in $(seq 1 30); do
+  image_status="$(curl -fsS -b "${USER_JAR}" "${base}/api/images/status?id=${image_id}" \
+    | sed -n 's/.*"status":"\([^"]*\)".*/\1/p')"
+  [[ "${image_status}" == "Processing" ]] || break
+  sleep 1
+done
+[[ "${image_status}" == "Pending" ]] || fail "The image ended as '${image_status}'; expected Pending."
+curl -fsS -b "${USER_JAR}" "${base}/api/images/status?id=${image_id}" | grep -q '"width":16,"height":24' \
+  || fail "The EXIF orientation was not applied to the image size."
+content_type="$(curl -fsS -o /dev/null -w '%{content_type}' -b "${USER_JAR}" "${base}/api/images/${image_id}/thumb")"
+[[ "${content_type}" == "image/webp" ]] || fail "The thumbnail was served as '${content_type}'."
+status="$(curl -s -o /dev/null -w '%{http_code}' -b "${ADMIN_JAR}" "${base}/api/images/${image_id}/thumb")"
+[[ "${status}" == "404" ]] || fail "Another account reached the image (${status})."
 
 echo ""
 echo "Smoke test passed."

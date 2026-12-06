@@ -34,6 +34,13 @@
    ```
 5. Stop the database with `./scripts/infra-down.ps1`.
 
+Uploaded images live under the backend's `images.local/` folder (`originals/`,
+`derivatives/`, `staging/`). Processing runs inside the backend; libvips comes
+from the `NetVips.Native.win-x64` package, so nothing needs installing. Upload
+and processing settings (size and pixel limits, derivative sizes, worker count,
+poll interval) can be overridden in a `Blackwing:Processing` section of
+`appsettings.json`; the defaults match production.
+
 ## Tests And Checks
 
 | Command | What it runs |

@@ -7,6 +7,7 @@ export const launcher = {
   title: 'Your images',
   description: 'Your collection is private to you. Pick where to go.',
   comingSoon: 'Coming soon',
+  open: 'Open →',
   sections: 'Blackwing areas',
   tiles: {
     gallery: {
