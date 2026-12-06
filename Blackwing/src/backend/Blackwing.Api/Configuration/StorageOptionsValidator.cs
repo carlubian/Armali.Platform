@@ -13,6 +13,11 @@ internal sealed class StorageOptionsValidator : IValidateOptions<StorageOptions>
             failures.Add($"{StorageOptions.SectionName}:ImagesPath is required.");
         }
 
+        if (string.IsNullOrWhiteSpace(options.BackupsPath))
+        {
+            failures.Add($"{StorageOptions.SectionName}:BackupsPath is required.");
+        }
+
         if (string.IsNullOrWhiteSpace(options.DataProtectionKeysPath))
         {
             failures.Add($"{StorageOptions.SectionName}:DataProtectionKeysPath is required.");

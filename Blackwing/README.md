@@ -6,12 +6,13 @@ filter, and download them. Each user's collection is fully private.
 
 ## Status
 
-Phases 0 (foundation), 1 (domain, persistence, and storage), and 2 (upload,
-processing, and delivery) are complete: sign-in, account management, the
-application shell and launcher, containers, CI, the image/tag/star schema and
-local image store, plus batch uploads with background processing (EXIF capture
-date, libvips derivatives) and owner-only image delivery. Next is Phase 3 (the
-processing queue). See `docs/ROADMAP.md`.
+Phases 0–5 are complete (foundation, persistence and storage, upload and
+processing, the processing queue, tags and stars, gallery and viewer). Phase 6
+(operations and acceptance) is implemented: daily backup (pg_dump + originals
+mirror), restore script, maintenance commands (derivative regeneration, orphan
+sweep), security review, accessibility pass, full-flow Playwright test, and the
+acceptance record (`docs/ACCEPTANCE.md`). It closes with the production
+deployment on the household server. See `docs/ROADMAP.md`.
 
 ## Documentation
 
@@ -20,7 +21,8 @@ processing queue). See `docs/ROADMAP.md`.
 | `docs/REQUIREMENTS.md` | Functional requirements for v1 |
 | `docs/ARCHITECTURE.md` | Stack, data model, storage, deployment |
 | `docs/ROADMAP.md` | Phases and decision log |
-| `docs/operations/` | Local development, deployment, and gallery performance runbooks |
+| `docs/ACCEPTANCE.md` | v1 acceptance record: each requirement and its test or manual check |
+| `docs/operations/` | Local development, deployment, backup and restore, security review, gallery performance |
 | `AGENTS.md` | Working rules for coding agents |
 
 ## Stack
@@ -32,7 +34,7 @@ Docker Compose; the frontend's Caddy serves the SPA and proxies `/api`.
 ## Layout
 
 ```text
-src/backend/Blackwing.Api/           ASP.NET Core host (Platform/, Features/Auth, Accounts, Images/{Storage,Uploads,Processing,Delivery})
+src/backend/Blackwing.Api/           ASP.NET Core host (Platform/, Features/Auth, Accounts, Images/{Storage,Uploads,Processing,Queue,Gallery,Delivery}, Tags, Launcher, Maintenance)
 src/backend/Blackwing.Persistence/   DbContext, entities (Images/, Tags/, Ownership/), migrations (PostgreSQL, snake_case)
 src/frontend/                        React SPA, Caddyfile and frontend Dockerfile
 tests/backend/Blackwing.UnitTests/

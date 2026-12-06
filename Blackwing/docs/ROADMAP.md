@@ -4,7 +4,9 @@ Phased plan for v1 plus the decision log. Requirements: `REQUIREMENTS.md`.
 Technical design: `ARCHITECTURE.md`. Each phase ends with green CI, updated docs,
 and something demonstrable end to end.
 
-Current phase: **Phase 6 – Operations And Acceptance** (not started). Phases 0 –
+Current phase: **Phase 6 – Operations And Acceptance** (implemented; waiting
+for the production deployment and the restore rehearsal listed in
+`ACCEPTANCE.md`). Phases 0 –
 Foundation, 1 – Domain, Persistence, And Storage, 2 – Upload, Processing, And
 Delivery, 3 – Processing Queue, 4 – Tags And Stars, and 5 – Gallery And Viewer
 are complete.
@@ -111,6 +113,9 @@ the performance target and every viewer shortcut works.
 **Done when:** acceptance record is complete and the production Compose stack is
 deployed on the household server.
 
+**Status:** implemented and recorded in `ACCEPTANCE.md`; the deployment, the
+first backup on the server, and the `restore.sh` rehearsal remain.
+
 ## Decision Log
 
 | Status | Decision | Resolution |
@@ -177,5 +182,15 @@ deployed on the household server.
 | Resolved | Viewer tag editing (Phase 5) | Staged: removed tags stay struck through with Restore, a line sums up the change, nothing is sent until Save (Ctrl+Enter, one `PUT /api/images/{id}/tags`); Esc cancels. Inline tag creation as in the queue. At least one tag must stay. |
 | Resolved | Viewer delete (Phase 5) | `DELETE /api/images/{id}` also accepts validated images. After confirming, the viewer moves to the next image in the filter, or the previous one if it was the last, and closes when none is left. |
 | Resolved | Gallery performance check (Phase 5) | `scripts/seed-gallery.ps1` seeds 50k images / 2k tags and times the gallery statements (`-Benchmark`); results in `operations/gallery-performance.md` (all < 120 ms, first page ≤ 21 ms with three tags). No performance test in CI. |
+| Resolved | Backup job (Phase 6) | Inside the backend (`MaintenanceWorker`), daily at 03:30 `Europe/Madrid` (`Blackwing:Maintenance`, Compose `BLACKWING_BACKUP_ENABLED`/`BLACKWING_BACKUP_TIME`), then the orphan sweep. Order: mirror originals (removing extras), atomic `pg_dump --format=custom` to `backups/db/blackwing.dump`, mirror again copy-only, then `backup.json`. Every original the dump references is in the mirror; the mirror may hold a few newer files. One dump kept: history is the household backup service's job. |
+| Resolved | Single maintenance run (Phase 6) | PostgreSQL advisory lock (`pg_try_advisory_lock`); a second backup answers "already running" instead of waiting. |
+| Resolved | Maintenance commands (Phase 6) | Same image and configuration: `dotnet Blackwing.Api.dll maintenance <command>` with `backup`, `sweep-orphans [--dry-run]`, or `regenerate-derivatives [--all] [--parallelism N]`; the host is built but not started and migrations are not applied. Exit codes 0/1, usage 2. `pg_dump` 17 is installed in the backend image. |
+| Resolved | Orphan sweep (Phase 6) | Deletes files under `originals/`, `derivatives/`, `staging/` with no matching image row (and old `.tmp` files), skipping anything younger than 1 hour (`OrphanGracePeriod`) so in-flight uploads are safe; reports unknown files and missing originals/derivatives without touching them. |
+| Resolved | Restore (Phase 6) | `scripts/restore.sh --backup DIR --confirm`: `pg_restore --clean`, rsync originals, drop derivatives and staging, start the stack, regenerate derivatives, sweep. Runbook `operations/backup-and-restore.md`, quarterly rehearsal on a disposable project. |
+| Resolved | Forwarded headers (Phase 6) | The backend trusts `X-Forwarded-For`/`-Proto` from the single hop in front of it (Caddy, the only route in), so the sign-in limiter partitions per real client instead of per proxy. |
+| Resolved | Security headers (Phase 6) | Caddy adds a same-origin CSP (inline styles allowed), `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, and drops `Server`. Review in `operations/security-review.md`. |
+| Resolved | Colour contrast (Phase 6) | Accepted deviation for v1: the Armali palette stays as it is (several pairs below 4.5:1); the axe run excludes `color-contrast` and checks everything else. Revisit with the design system. |
+| Resolved | End-to-end tests (Phase 6) | Playwright specs (`foundation`, `full-flow`, `accessibility`) run by hand against a disposable Compose project before a release; not in CI. The full flow fails on any CSP violation. |
+| Resolved | `pg_dump` test (Phase 6) | The real `pg_dump` integration test is skipped where `pg_dump` is missing and required in CI (`BLACKWING_REQUIRE_PG_DUMP`). |
 | Deferred | Transfer a collection when deleting an account | A future version lets an admin move the account's images, tags, and stars to another account as part of deletion. |
 | Deferred | Bulk download, manual cover, editable dates, HEIC, near-duplicates, sharing | Revisit after v1. |

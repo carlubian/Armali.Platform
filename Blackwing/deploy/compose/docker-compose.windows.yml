@@ -9,9 +9,11 @@ services:
   backend:
     volumes:
       - images-data:/data/images
+      - backups-data:/data/backups
       - dataprotection-keys-data:/data/dataprotection-keys
 
 volumes:
   postgres-data:
   images-data:
+  backups-data:
   dataprotection-keys-data:

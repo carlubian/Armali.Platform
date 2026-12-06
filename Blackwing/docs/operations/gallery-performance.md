@@ -63,3 +63,20 @@ for the check (an account that still owns images or tags cannot be deleted).
 Every statement stays well under the 500 ms target. The slowest are the
 unfiltered month groups and facets, which read the whole collection; both run
 in parallel with the first page and do not delay the thumbnails.
+
+### Phase 6 re-check
+
+2026-12-06, same laptop and seed (50,000 images, 2,000 tags, ~194,000 links),
+run for the acceptance record on a throwaway account that was removed
+afterwards. Times in ms, first benchmark run after seeding.
+
+| Filter | First page | Month groups | Facets | Position |
+| --- | ---: | ---: | ---: | ---: |
+| None | 0.8 | 97 | 102 | 22 |
+| 1 tag | 11 | 39 | 52 | 49 |
+| 2 tags | 18 | 27 | 51 | 50 |
+| 3 tags | 44 | 29 | 55 | 61 |
+
+All statements remain far below the 500 ms target. The target server has not
+been measured yet; repeat the check there after the production deployment if
+the gallery feels slow.

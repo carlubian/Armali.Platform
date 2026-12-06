@@ -19,16 +19,27 @@ RUN dotnet publish src/backend/Blackwing.Api/Blackwing.Api.csproj \
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 
-# curl for the container health check.
+# curl for the container health check; the PostgreSQL 17 client (pg_dump of the
+# server's major version) for the backup. gnupg is only needed while adding the
+# PostgreSQL apt repository key.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends curl ca-certificates gnupg \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+        -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    && . /etc/os-release \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && apt-get purge -y --auto-remove gnupg \
     && rm -rf /var/lib/apt/lists/*
 
 # Dedicated non-root identity. The UID/GID match the documented ownership of the
-# host bind mounts for images and Data Protection keys.
+# host bind mounts for images, backups, and Data Protection keys.
 RUN groupadd --gid 5526 blackwing \
     && useradd --uid 5526 --gid 5526 --no-create-home --shell /usr/sbin/nologin blackwing \
-    && install -d -o 5526 -g 5526 /data/images /data/dataprotection-keys
+    && install -d -o 5526 -g 5526 /data/images /data/backups /data/dataprotection-keys
 
 WORKDIR /app
 COPY --from=build /app/publish ./

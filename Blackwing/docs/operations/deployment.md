@@ -38,8 +38,10 @@ fallback route, that `/api/session` returns 401 when signed out, that the
 administrator can sign in and create a user, and that the new user can sign in
 with the `User` role and is refused account management, and that the user can
 upload a small JPEG with an EXIF orientation that libvips processes inside the
-container (rotated size, WebP thumbnail, refused to another account). CI runs it
-on every Blackwing change.
+container (rotated size, WebP thumbnail, refused to another account). It also
+checks the security headers and runs the maintenance commands in the backend
+container: a backup (pg_dump and originals mirror), derivative regeneration,
+and an orphan sweep. CI runs it on every Blackwing change.
 
 ```bash
 ./scripts/compose-smoke-test.sh
@@ -68,11 +70,14 @@ Create the data directories; the backend's directories must be writable by UID
 5526:
 
 ```bash
-sudo mkdir -p /data/volumes/blackwing/{postgres,images,dataprotection-keys}
-sudo chown -R 5526:5526 /data/volumes/blackwing/images /data/volumes/blackwing/dataprotection-keys
+sudo mkdir -p /data/volumes/blackwing/{postgres,images,backups,dataprotection-keys}
+sudo chown -R 5526:5526 /data/volumes/blackwing/images /data/volumes/blackwing/backups /data/volumes/blackwing/dataprotection-keys
+sudo chmod 0700 /data/volumes/blackwing/backups
 ```
 
-PostgreSQL initialises its own `postgres/` directory on first start.
+PostgreSQL initialises its own `postgres/` directory on first start. Point the
+household backup service at `/data/volumes/blackwing/backups/` (see
+`backup-and-restore.md`).
 
 ### Stack
 
@@ -85,6 +90,8 @@ PostgreSQL initialises its own `postgres/` directory on first start.
    - `BLACKWING_POSTGRES_PASSWORD`: strong, unique.
    - `BLACKWING_BACKEND_IMAGE`, `BLACKWING_FRONTEND_IMAGE`: registry images with
      the commit-SHA tag.
+   - Optional: `BLACKWING_BACKUP_TIME` (default `03:30`, local time) and
+     `BLACKWING_BACKUP_ENABLED` (default `true`).
    - First deployment: `BLACKWING_BOOTSTRAP_USERNAME` and a strong
      `BLACKWING_BOOTSTRAP_PASSWORD` (at least 12 characters). The defaults are
      development values; always override them in production. The seeder only
@@ -93,9 +100,12 @@ PostgreSQL initialises its own `postgres/` directory on first start.
 5. Verify: `curl -s -o /dev/null -w '%{http_code}' http://localhost:5526/api/session`
    returns `401`, then sign in from a browser and change the bootstrap password
    from the profile page.
+6. Run a first backup and check it:
+   `docker compose -p blackwing exec backend dotnet Blackwing.Api.dll maintenance backup`,
+   then `cat /data/volumes/blackwing/backups/backup.json`.
 
 ### Upgrades
 
 Re-deploy the stack with the new image tags. Data under `BLACKWING_DATA_PATH`
-is preserved. Migrations are forward-only; take a database dump before a risky
-one (the backup job arrives in Phase 6).
+is preserved. Migrations are forward-only; run
+`maintenance backup` (see `backup-and-restore.md`) before a risky one.

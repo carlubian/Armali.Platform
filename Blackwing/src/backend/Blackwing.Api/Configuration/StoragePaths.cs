@@ -13,10 +13,13 @@ internal sealed class StoragePaths
         ArgumentNullException.ThrowIfNull(environment);
 
         ImagesRoot = Resolve(options.Value.ImagesPath!, environment.ContentRootPath);
+        BackupsRoot = Resolve(options.Value.BackupsPath!, environment.ContentRootPath);
         DataProtectionKeys = Resolve(options.Value.DataProtectionKeysPath!, environment.ContentRootPath);
     }
 
     public string ImagesRoot { get; }
+
+    public string BackupsRoot { get; }
 
     public string DataProtectionKeys { get; }
 

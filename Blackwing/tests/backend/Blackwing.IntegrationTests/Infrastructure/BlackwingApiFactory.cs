@@ -46,10 +46,12 @@ public sealed class BlackwingApiFactory : WebApplicationFactory<Program>
             {
                 ["ConnectionStrings:Blackwing"] = connectionString,
                 ["Blackwing:Storage:ImagesPath"] = Path.Combine(storageRoot, "images"),
+                ["Blackwing:Storage:BackupsPath"] = Path.Combine(storageRoot, "backups"),
                 ["Blackwing:Storage:DataProtectionKeysPath"] = Path.Combine(storageRoot, "keys"),
                 ["Blackwing:Identity:Bootstrap:UserName"] = AdminUserName,
                 ["Blackwing:Identity:Bootstrap:Password"] = AdminPassword,
                 ["Blackwing:Processing:PollInterval"] = "00:00:00.200",
+                ["Blackwing:Maintenance:ScheduleEnabled"] = "false",
                 ["Logging:LogLevel:Default"] = "Warning",
             };
             foreach (var (key, value) in settings)

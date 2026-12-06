@@ -9,8 +9,11 @@
 # Host persistence lives under BLACKWING_DATA_PATH (default /data/volumes/blackwing):
 #   postgres/              PostgreSQL data directory
 #   images/                originals/, derivatives/, staging/
+#   backups/               db/ (pg_dump) and originals/ (mirror), written daily
+#                          by the backend; copied off-server by the household
+#                          backup service. See docs/operations/backup-and-restore.md.
 #   dataprotection-keys/   cookie encryption keys (sessions survive restarts)
-# The images and key directories must be writable by UID/GID 5526.
+# The images, backups, and key directories must be writable by UID/GID 5526.
 
 name: blackwing
 
@@ -44,13 +47,18 @@ services:
       ASPNETCORE_HTTP_PORTS: "8080"
       CONNECTIONSTRINGS__BLACKWING: "Host=postgres;Port=5432;Database=${BLACKWING_POSTGRES_DB:-blackwing};Username=${BLACKWING_POSTGRES_USER:-blackwing};Password=${BLACKWING_POSTGRES_PASSWORD:?BLACKWING_POSTGRES_PASSWORD is required}"
       BLACKWING__STORAGE__IMAGESPATH: /data/images
+      BLACKWING__STORAGE__BACKUPSPATH: /data/backups
       BLACKWING__STORAGE__DATAPROTECTIONKEYSPATH: /data/dataprotection-keys
       # Initial administrator. Idempotent: it only acts when no account with this
       # user name exists.
       BLACKWING__IDENTITY__BOOTSTRAP__USERNAME: ${BLACKWING_BOOTSTRAP_USERNAME:-armali}
       BLACKWING__IDENTITY__BOOTSTRAP__PASSWORD: ${BLACKWING_BOOTSTRAP_PASSWORD:-armaliarmali}
+      # Daily backup + orphan sweep at this local time (Europe/Madrid).
+      BLACKWING__MAINTENANCE__SCHEDULEENABLED: ${BLACKWING_BACKUP_ENABLED:-true}
+      BLACKWING__MAINTENANCE__DAILYAT: ${BLACKWING_BACKUP_TIME:-03:30}
     volumes:
       - "${BLACKWING_DATA_PATH:-/data/volumes/blackwing}/images:/data/images"
+      - "${BLACKWING_DATA_PATH:-/data/volumes/blackwing}/backups:/data/backups"
       - "${BLACKWING_DATA_PATH:-/data/volumes/blackwing}/dataprotection-keys:/data/dataprotection-keys"
     networks:
       - internal

@@ -3,7 +3,9 @@
 # Build and start the full Blackwing stack in an isolated Compose project,
 # verify routing, readiness, and the main flows through the public port
 # (administrator signs in, creates a user, the user signs in, uploads an image
-# that libvips processes, and downloads its thumbnail), then tear down.
+# that libvips processes, and downloads its thumbnail), run the maintenance
+# commands (backup with pg_dump, derivative regeneration, orphan sweep), then
+# tear down.
 #
 # Requirements: Docker with the Compose plugin, curl, base64.
 
@@ -15,10 +17,10 @@ PROJECT="blackwing-smoke"
 HTTP_PORT="${BLACKWING_SMOKE_HTTP_PORT:-15526}"
 
 WORK_DIR="$(mktemp -d)"
-mkdir -p "${WORK_DIR}/postgres" "${WORK_DIR}/images" "${WORK_DIR}/dataprotection-keys"
+mkdir -p "${WORK_DIR}/postgres" "${WORK_DIR}/images" "${WORK_DIR}/backups" "${WORK_DIR}/dataprotection-keys"
 # The backend runs as UID 5526. These directories hold disposable data, so let
 # that identity write without privileged ownership changes on the runner.
-chmod 0777 "${WORK_DIR}/images" "${WORK_DIR}/dataprotection-keys"
+chmod 0777 "${WORK_DIR}/images" "${WORK_DIR}/backups" "${WORK_DIR}/dataprotection-keys"
 
 ADMIN_USERNAME="smoke-admin"
 ADMIN_PASSWORD="Smoke-Admin-Password-1"
@@ -68,6 +70,12 @@ echo "--- Frontend and SPA fallback ---"
 curl -fsS "${base}/" | grep -q '<title>Blackwing</title>' || fail "The frontend was not served."
 curl -fsS "${base}/admin/accounts" | grep -q '<title>Blackwing</title>' \
   || fail "The SPA fallback did not serve index.html for a client route."
+
+echo "--- Security headers ---"
+headers="$(curl -fsS -D - -o /dev/null "${base}/")"
+grep -qi '^content-security-policy: default-src' <<<"${headers}" || fail "No Content-Security-Policy header."
+grep -qi '^x-content-type-options: nosniff' <<<"${headers}" || fail "No X-Content-Type-Options header."
+grep -qi '^x-frame-options: DENY' <<<"${headers}" || fail "No X-Frame-Options header."
 
 echo "--- Backend routing ---"
 status="$(curl -s -o /dev/null -w '%{http_code}' "${base}/api/session")"
@@ -142,6 +150,28 @@ content_type="$(curl -fsS -o /dev/null -w '%{content_type}' -b "${USER_JAR}" "${
 [[ "${content_type}" == "image/webp" ]] || fail "The thumbnail was served as '${content_type}'."
 status="$(curl -s -o /dev/null -w '%{http_code}' -b "${ADMIN_JAR}" "${base}/api/images/${image_id}/thumb")"
 [[ "${status}" == "404" ]] || fail "Another account reached the image (${status})."
+
+# maintenance <args…>: runs a maintenance command in the running backend container.
+maintenance() {
+  compose exec -T backend dotnet Blackwing.Api.dll maintenance "$@"
+}
+
+echo "--- Backup: pg_dump and originals mirror ---"
+maintenance backup || fail "The backup command failed."
+# Container paths stay inside sh -c so Git Bash on Windows does not rewrite them.
+compose exec -T backend sh -c 'test -s /data/backups/db/blackwing.dump' \
+  || fail "The backup wrote no database dump."
+compose exec -T backend sh -c 'find /data/backups/originals -name "*.jpg" | grep -q .' \
+  || fail "The backup did not mirror the original."
+compose exec -T backend sh -c 'test -s /data/backups/backup.json' \
+  || fail "The backup wrote no summary."
+
+echo "--- Derivative regeneration and orphan sweep ---"
+compose exec -T backend sh -c 'rm -f /data/images/derivatives/*/*/*.thumb.webp'
+maintenance regenerate-derivatives || fail "Regenerating derivatives failed."
+compose exec -T backend sh -c 'find /data/images/derivatives -name "*.thumb.webp" | grep -q .' \
+  || fail "The thumbnail was not regenerated."
+maintenance sweep-orphans --dry-run || fail "The orphan sweep failed."
 
 echo ""
 echo "Smoke test passed."
