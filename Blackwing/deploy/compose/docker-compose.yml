@@ -1,0 +1,85 @@
+# Blackwing production-oriented Compose stack (project "blackwing").
+#
+# References images by tag and never builds:
+#   * Local full stack: add docker-compose.local.yml (see scripts/compose-up.ps1).
+#   * Production: Portainer supplies the BLACKWING_*_IMAGE tags (immutable
+#     commit-SHA tags from the private registry) and the secrets as stack
+#     environment variables. See .env.example.
+#
+# Host persistence lives under BLACKWING_DATA_PATH (default /data/volumes/blackwing):
+#   postgres/              PostgreSQL data directory
+#   images/                originals/, derivatives/, staging/
+#   dataprotection-keys/   cookie encryption keys (sessions survive restarts)
+# The images and key directories must be writable by UID/GID 5526.
+
+name: blackwing
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${BLACKWING_POSTGRES_DB:-blackwing}
+      POSTGRES_USER: ${BLACKWING_POSTGRES_USER:-blackwing}
+      POSTGRES_PASSWORD: ${BLACKWING_POSTGRES_PASSWORD:?BLACKWING_POSTGRES_PASSWORD is required}
+    volumes:
+      - "${BLACKWING_DATA_PATH:-/data/volumes/blackwing}/postgres:/var/lib/postgresql/data"
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${BLACKWING_POSTGRES_USER:-blackwing} -d ${BLACKWING_POSTGRES_DB:-blackwing}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  backend:
+    image: ${BLACKWING_BACKEND_IMAGE:-blackwing-backend:local}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_HTTP_PORTS: "8080"
+      CONNECTIONSTRINGS__BLACKWING: "Host=postgres;Port=5432;Database=${BLACKWING_POSTGRES_DB:-blackwing};Username=${BLACKWING_POSTGRES_USER:-blackwing};Password=${BLACKWING_POSTGRES_PASSWORD:?BLACKWING_POSTGRES_PASSWORD is required}"
+      BLACKWING__STORAGE__IMAGESPATH: /data/images
+      BLACKWING__STORAGE__DATAPROTECTIONKEYSPATH: /data/dataprotection-keys
+      # Initial administrator. Idempotent: it only acts when no account with this
+      # user name exists.
+      BLACKWING__IDENTITY__BOOTSTRAP__USERNAME: ${BLACKWING_BOOTSTRAP_USERNAME:-armali}
+      BLACKWING__IDENTITY__BOOTSTRAP__PASSWORD: ${BLACKWING_BOOTSTRAP_PASSWORD:-armaliarmali}
+    volumes:
+      - "${BLACKWING_DATA_PATH:-/data/volumes/blackwing}/images:/data/images"
+      - "${BLACKWING_DATA_PATH:-/data/volumes/blackwing}/dataprotection-keys:/data/dataprotection-keys"
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+
+  # Serves the SPA and proxies /api/* to the backend. The only published port.
+  frontend:
+    image: ${BLACKWING_FRONTEND_IMAGE:-blackwing-frontend:local}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${BLACKWING_HTTP_PORT:-5526}:80"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - internal
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+networks:
+  internal:
+    driver: bridge

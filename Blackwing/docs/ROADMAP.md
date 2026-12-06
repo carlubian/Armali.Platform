@@ -4,11 +4,12 @@ Phased plan for v1 plus the decision log. Requirements: `REQUIREMENTS.md`.
 Technical design: `ARCHITECTURE.md`. Each phase ends with green CI, updated docs,
 and something demonstrable end to end.
 
-Current phase: **Phase 0 – Foundation** (not started).
+Current phase: **Phase 1 – Domain, Persistence, And Storage** (not started).
+Phase 0 – Foundation is complete.
 
 ## Phases
 
-### Phase 0 – Foundation
+### Phase 0 – Foundation (done)
 
 - Scaffold `Blackwing/` mirroring Segaris: `global.json`, build props, central
   packages, `Blackwing.slnx`, `Blackwing.Api`, `Blackwing.Persistence`, test
@@ -122,4 +123,14 @@ deployed on the household server.
 | Resolved | Image processing library | NetVips (libvips, MIT) for decoding/derivatives; MetadataExtractor for EXIF. |
 | Resolved | Queue order | Arrival order (FIFO). Gallery order uses the effective (capture or upload) date. |
 | Resolved | Reject grace | 8 s undo in the UI; server purge after 30 s. |
+| Resolved | Account rename (Phase 0) | Admins edit the display name only; the user name is fixed. New accounts derive the display name from the user name. |
+| Resolved | Account roles (Phase 0) | Role chosen at creation and editable later; nobody changes their own role and at least one admin always remains (also enforced on delete). |
+| Resolved | Ports (Phase 0) | Compose 5526, backend dev 5104, Vite 5174, dev PostgreSQL 5433, smoke test 15526; container UID/GID 5526. |
+| Resolved | Image publication (Phase 0) | Same Azure Container Registry and variables as Segaris; repositories `blackwing-backend` and `blackwing-frontend`; GitHub environment `blackwing-production-images`. |
+| Resolved | Containers (Phase 0) | Two images: the frontend image is Caddy, serves the SPA and proxies `/api` to the backend (no separate ingress image). |
+| Resolved | Identity keys and naming (Phase 0) | `int` user ids; PostgreSQL snake_case names via EFCore.NamingConventions; Identity tables `users`, `roles`, `user_roles`, etc. |
+| Resolved | API routes (Phase 0) | Session at `/api/session` (+ `/antiforgery`, `/password`); account management at `/api/accounts`, admin-only. |
+| Resolved | Profile and avatars (Phase 0) | Profile page shows account details and the change-password form; avatars are initials only. |
+| Resolved | Launcher placeholders (Phase 0) | Tiles show a "Coming soon" badge and are not interactive until their phase lands. |
+| Resolved | Observability scope (Phase 0) | Console Serilog only: no Seq and no frontend diagnostics endpoint. |
 | Deferred | Bulk download, manual cover, editable dates, HEIC, near-duplicates, sharing | Revisit after v1. |

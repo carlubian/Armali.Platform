@@ -1,0 +1,9 @@
+.bw-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: var(--radius-md);
+  background: var(--text-primary);
+  color: var(--surface-app);
+}

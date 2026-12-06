@@ -1,0 +1,30 @@
+# Infrastructure only, for native backend development and tests:
+#
+#   docker compose -f docker-compose.infra.yml up -d
+#
+# (scripts/infra-up.ps1 wraps this.) PostgreSQL is published on localhost:5433
+# so it can run beside Segaris; src/backend/appsettings.example.json points at it.
+
+name: blackwing-infra
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: blackwing
+      POSTGRES_USER: blackwing
+      POSTGRES_PASSWORD: blackwing
+    ports:
+      - "${BLACKWING_POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U blackwing -d blackwing"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  postgres-data:

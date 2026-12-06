@@ -1,0 +1,27 @@
+# The backend image builds from the Blackwing directory. Keep the build context
+# small and never leak local configuration, secrets, or build output.
+
+**/bin/
+**/obj/
+TestResults/
+**/node_modules/
+
+.git/
+.vs/
+.idea/
+.claude/
+
+# Tests, frontend, deployment assets, and documentation are not part of the backend image.
+tests/
+src/frontend/
+deploy/
+docs/
+scripts/
+*.md
+
+# Local backend configuration and local data must never be copied.
+src/backend/**/appsettings.json
+src/backend/**/appsettings.*.json
+!src/backend/appsettings.example.json
+**/*.local/
+*.user

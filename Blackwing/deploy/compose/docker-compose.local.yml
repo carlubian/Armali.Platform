@@ -1,0 +1,19 @@
+# Local build override: builds the Blackwing images instead of pulling them.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up --build -d
+#
+# (scripts/compose-up.ps1 wraps this.) Production never uses this file.
+
+services:
+  backend:
+    build:
+      context: ../..
+      dockerfile: src/backend/Blackwing.Api/Dockerfile
+    image: ${BLACKWING_BACKEND_IMAGE:-blackwing-backend:local}
+
+  frontend:
+    build:
+      context: ../../src/frontend
+      args:
+        VITE_APP_VERSION: ${BLACKWING_FRONTEND_VERSION:-local}
+    image: ${BLACKWING_FRONTEND_IMAGE:-blackwing-frontend:local}

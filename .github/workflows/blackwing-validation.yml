@@ -1,10 +1,12 @@
-name: Blackwing Foundation Validation
+name: Blackwing Validation
 
 on:
   pull_request:
-    branches: [main]
+    branches:
+      - main
   push:
-    branches: [main]
+    branches:
+      - main
     paths:
       - 'Blackwing/**'
       - '.github/workflows/blackwing-validation.yml'
@@ -17,15 +19,25 @@ concurrency:
   group: blackwing-validation-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
 jobs:
   changes:
+    name: Detect Blackwing changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       blackwing: ${{ steps.filter.outputs.blackwing }}
     steps:
-      - uses: actions/checkout@v6
-        with: { persist-credentials: false }
-      - id: filter
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Filter paths
+        id: filter
         uses: dorny/paths-filter@v3
         with:
           filters: |
@@ -34,46 +46,91 @@ jobs:
               - '.github/workflows/blackwing-validation.yml'
 
   backend:
+    name: Blackwing Backend
     needs: changes
     if: ${{ github.event_name != 'pull_request' || needs.changes.outputs.blackwing == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
-        with: { persist-credentials: false }
-      - uses: actions/setup-dotnet@v5
-        with: { global-json-file: Blackwing/global.json }
-      - run: ./Blackwing/scripts/backend-restore.ps1
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: Blackwing/global.json
+
+      - name: Restore
         shell: pwsh
-      - run: ./Blackwing/scripts/backend-build.ps1
+        run: ./Blackwing/scripts/backend-restore.ps1
+
+      - name: Verify formatting
         shell: pwsh
-      - run: ./Blackwing/scripts/backend-test.ps1
+        run: ./Blackwing/scripts/backend-format.ps1 -Verify
+
+      - name: Build
         shell: pwsh
+        run: ./Blackwing/scripts/backend-build.ps1
+
+      - name: Run unit tests
+        run: dotnet test Blackwing/tests/backend/Blackwing.UnitTests/Blackwing.UnitTests.csproj --no-restore --no-build
+
+      - name: Run integration tests (Testcontainers PostgreSQL)
+        run: dotnet test Blackwing/tests/backend/Blackwing.IntegrationTests/Blackwing.IntegrationTests.csproj --no-restore --no-build
 
   frontend:
+    name: Blackwing Frontend
     needs: changes
     if: ${{ github.event_name != 'pull_request' || needs.changes.outputs.blackwing == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@v5
-        with: { node-version: 24.16.0 }
-      - run: corepack enable
-      - run: ./Blackwing/scripts/frontend-restore.ps1
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24.16.0
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Restore
         shell: pwsh
-      - run: ./Blackwing/scripts/frontend-lint.ps1
+        run: ./Blackwing/scripts/frontend-restore.ps1
+
+      - name: Lint
         shell: pwsh
-      - run: ./Blackwing/scripts/frontend-build.ps1
+        run: ./Blackwing/scripts/frontend-lint.ps1
+
+      - name: Verify formatting
         shell: pwsh
-      - run: ./Blackwing/scripts/frontend-test.ps1
+        run: ./Blackwing/scripts/frontend-format.ps1 -Verify
+
+      - name: Type-check and build
         shell: pwsh
+        run: ./Blackwing/scripts/frontend-build.ps1
+
+      - name: Run unit and component tests
+        shell: pwsh
+        run: ./Blackwing/scripts/frontend-test.ps1
 
   compose:
+    name: Blackwing Compose
     needs: changes
     if: ${{ github.event_name != 'pull_request' || needs.changes.outputs.blackwing == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
-        with: { persist-credentials: false }
-      - run: docker compose --env-file Blackwing/deploy/compose/.env.example -f Blackwing/deploy/compose/docker-compose.yml config
-      - run: docker compose --env-file Blackwing/deploy/compose/.env.example -f Blackwing/deploy/compose/docker-compose.yml -f Blackwing/deploy/compose/docker-compose.local.yml config
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run Compose smoke test
+        run: ./Blackwing/scripts/compose-smoke-test.sh

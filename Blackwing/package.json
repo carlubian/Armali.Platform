@@ -1,0 +1,8 @@
+{
+  "name": "blackwing",
+  "private": true,
+  "engines": {
+    "node": ">=24.16.0 <25",
+    "pnpm": ">=11.0.0 <12"
+  }
+}

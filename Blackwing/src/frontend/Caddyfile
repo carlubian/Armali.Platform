@@ -1,0 +1,41 @@
+# Blackwing ingress and static server.
+#
+# The frontend image is the only service published on the host. It serves the
+# compiled single-page application and proxies /api/* to the backend over the
+# internal Compose network. Plain HTTP on the trusted household network; TLS is
+# out of scope.
+
+{
+	auto_https off
+	admin off
+}
+
+:80 {
+	encode gzip
+
+	# Backend REST API. Health endpoints stay internal to the Compose network.
+	# The upload limit is enforced by the backend; Caddy does not buffer bodies.
+	handle /api/* {
+		reverse_proxy {$BLACKWING_BACKEND_UPSTREAM:backend:8080}
+	}
+
+	handle {
+		root * /srv
+
+		# Fingerprinted build assets are immutable.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+
+		# The application shell is never cached so a deployment is picked up at once.
+		header /index.html Cache-Control "no-store"
+
+		# SPA fallback: unknown paths get the application shell for client routing.
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
