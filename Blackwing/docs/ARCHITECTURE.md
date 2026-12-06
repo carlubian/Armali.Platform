@@ -178,10 +178,29 @@ Native dependency: `NetVips.Native.linux-x64` is bundled in the backend image;
 
 ### 2.4 Queue, Reject, And Purge
 
-- Validate: transaction checks ≥1 tag, sets `Validated`, `validated_at`.
-- Reject: sets `Rejected` + `rejected_at`; `POST …/restore` within the window
-  reverts to `Pending`. A purge job deletes rejected rows older than 30 s and
-  their files (UI grace is 8 s).
+- Listing: `GET /api/images/queue?after=<queueSeq>&limit=` returns processing
+  and pending images in `queue_seq` order (keyset on `queue_seq`, page ≤100)
+  with `nextCursor`, `remaining` (processing + pending) and `failed` counts.
+  `GET /api/images/{id}` returns a pending or validated image with its tags and
+  duplicate flag; `GET /api/images/failed` lists failed images with the reason.
+- Validate: `POST /api/images/{id}/validate` with `{ tagIds }`; one transaction
+  replaces the links and sets `Validated`, `validated_at`. ≥1 tag
+  (`400 image.no_tags`); every tag must belong to the owner; only `Pending`
+  images (`409 image.not_pending`).
+- Reject: `POST …/reject` sets `Rejected` + `rejected_at`; `POST …/restore`
+  reverts to `Pending` (same `queue_seq`, so the image keeps its place) until
+  the purge runs (then `404`). Both are idempotent. `RejectedImagePurgeWorker`
+  runs every 10 s and deletes rejected rows older than 30 s (UI grace is 8 s)
+  with one `DELETE … RETURNING` (partial index `ix_images_rejected_at`), then
+  their files. Settings: `Blackwing:Queue` (`QueueOptions`).
+- Discard failed: `DELETE /api/images/{id}` (failed images only,
+  `409 image.not_discardable` otherwise) and `DELETE /api/images/failed`; rows
+  first, then files.
+- Tags for the queue: `POST /api/tags` (`409 tag.name_taken`) and
+  `GET /api/tags/search` (name or word prefix on `normalized_name`, ranked by
+  whole-name match, stars, validated image count).
+- Launcher: `GET /api/launcher` (validated, pending, processing, failed,
+  possible duplicates, tag counts per category).
 - Tag delete: in one transaction, find validated images whose only tag is the
   deleted one, set them back to `Pending` (new `queue_seq`, `validated_at`
   null), then delete the tag (cascade removes links and stars).
@@ -239,8 +258,12 @@ Native dependency: `NetVips.Native.linux-x64` is bundled in the backend image;
   keeps at most 200 files still to send, and polls `/api/images/status` every
   2 s until accepted files leave `Processing`. `beforeunload` warns while files
   remain to be sent.
-- Queue session state (pinned tags, recently used tags, previous tag set,
-  skipped ids) lives in a reducer persisted to `sessionStorage`.
+- Queue session state (pinned tags, last added tag, recently used tags,
+  previous tag set, tag drafts of skipped images, done count) lives in a
+  reducer persisted to `sessionStorage`. The page keeps the loaded queue as a
+  growing list (decided images stay with ✓/✕ marks in the strip), loads the
+  next page near the end, polls for arrivals at the end, and polls placeholders
+  until they are ready. Tags reach the server only on validation.
 - Keyboard shortcuts via a small scoped hotkey hook; shortcuts are disabled
   while typing in inputs except the documented ones.
 - Tooling: ESLint (+ jsx-a11y), Prettier, Vitest + Testing Library, Playwright

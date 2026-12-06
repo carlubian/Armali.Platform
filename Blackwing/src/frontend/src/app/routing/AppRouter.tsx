@@ -14,6 +14,7 @@ import { AccountsPage } from '@/features/accounts/AccountsPage'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { LauncherPage } from '@/features/launcher/LauncherPage'
 import { ProfilePage } from '@/features/profile/ProfilePage'
+import { QueuePage } from '@/features/queue/QueuePage'
 import { UploadManagerProvider } from '@/features/upload/UploadManagerContext'
 import { UploadPage } from '@/features/upload/UploadPage'
 
@@ -72,6 +73,14 @@ export function AppRouter() {
           element={
             <FeatureBoundary>
               <UploadPage />
+            </FeatureBoundary>
+          }
+        />
+        <Route
+          path="queue"
+          element={
+            <FeatureBoundary>
+              <QueuePage />
             </FeatureBoundary>
           }
         />

@@ -51,7 +51,6 @@ export const upload = {
     processing: '{{count}} still processing',
     failed: '{{count}} could not be processed',
     start: 'Start tagging',
-    startSoon: 'The tagging queue arrives in the next update.',
     unavailable: 'The queue size is not available right now.',
   },
   tips: {

@@ -4,9 +4,9 @@ Phased plan for v1 plus the decision log. Requirements: `REQUIREMENTS.md`.
 Technical design: `ARCHITECTURE.md`. Each phase ends with green CI, updated docs,
 and something demonstrable end to end.
 
-Current phase: **Phase 3 – Processing Queue** (not started). Phases 0 –
-Foundation, 1 – Domain, Persistence, And Storage, and 2 – Upload, Processing,
-And Delivery are complete.
+Current phase: **Phase 4 – Tags And Stars** (not started). Phases 0 –
+Foundation, 1 – Domain, Persistence, And Storage, 2 – Upload, Processing, And
+Delivery, and 3 – Processing Queue are complete.
 
 ## Phases
 
@@ -57,7 +57,7 @@ see the empty launcher, locally and in Compose; CI is green.
 **Done when:** a 200-file batch uploads and processes; failures are visible and
 retryable; derivatives display correctly for rotated photos.
 
-### Phase 3 – Processing Queue
+### Phase 3 – Processing Queue (done)
 
 - APIs: queue listing (arrival order, cursor), image detail with duplicate info,
   set tags, validate, reject, restore, discard failed; purge job.
@@ -151,5 +151,15 @@ deployed on the household server.
 | Resolved | Pixel limit (Phase 2) | 100 megapixels, checked from the header before decoding. |
 | Resolved | Derivatives (Phase 2) | WebP q82, sRGB, metadata stripped, never enlarged; thumbnail 400 px and preview 2048 px on the long edge; width/height stored as displayed (orientation applied). |
 | Resolved | Delivery caching (Phase 2) | Derivatives `private, max-age=31536000, immutable`; originals `private, no-cache` with range support. Delivery endpoints validate the session without re-issuing its cookie (a re-issued cookie would force `no-store`). |
+| Resolved | Saving queue tags (Phase 3) | Tags reach the server only when validating: `POST /api/images/{id}/validate` carries the tag ids and replaces the links in one transaction. Tags chosen on a skipped image stay as a draft in `sessionStorage`. |
+| Resolved | Inline tag creation (Phase 3) | "Create “x” in <Category>" calls `POST /api/tags` at once, so the tag is suggested immediately; rejecting the image leaves an empty tag ("No images yet"). A `409 tag.name_taken` race reuses the existing tag. |
+| Resolved | Failed images in the queue (Phase 3) | Kept out of the strip and navigation; a notice lists them with their reason, with Discard per image (`DELETE /api/images/{id}`, failed only) and Discard all (`DELETE /api/images/failed`). |
+| Resolved | Copy from previous (Phase 3) | Session only: the tag set of the last image validated in this browser tab; disabled until the first validation. |
+| Resolved | Queue API shape (Phase 3) | `GET /api/images/queue?after=<queueSeq>&limit=` (processing + pending, arrival order, with `remaining` and `failed` counts); `GET /api/images/{id}` (pending/validated detail with tags and duplicate); `reject` and `restore` are idempotent; decisions on the wrong status answer `409 image.not_pending`; validation without tags `400 image.no_tags`. |
+| Resolved | Duplicate choice (Phase 3) | When several copies exist, the flag points at a validated copy first, else the earliest pending one. The launcher counts pending images that have such a copy. |
+| Resolved | Tag search (Phase 3) | `GET /api/tags/search?category=&q=&limit=` matches the start of the normalized name or of any word in it ("lu" finds "Ana Lucía"); whole-name matches first, then stars, then validated image count. Recently used tags of the session are merged in by the browser and rank first. |
+| Resolved | Reject purge (Phase 3) | Background worker every 10 s deletes rejected images older than 30 s (`Blackwing:Queue`) with one `DELETE … RETURNING` statement (an image restored meanwhile is never selected), then removes their files; partial index `ix_images_rejected_at`. |
+| Resolved | Pinned tags and progress (Phase 3) | Alt+P toggles the pin of the last tag added (several tags can be pinned); pinned tags are added to every image without a draft. "N of M done" counts this tab's decisions against decisions plus the server's remaining queue. |
+| Resolved | Launcher counts (Phase 3) | `GET /api/launcher` returns validated, pending, processing, failed, possible-duplicate, and per-category tag counts. The queue tile opens the queue; Gallery and tag tiles show counts but stay "Coming soon" until their phase. |
 | Deferred | Transfer a collection when deleting an account | A future version lets an admin move the account's images, tags, and stars to another account as part of deletion. |
 | Deferred | Bulk download, manual cover, editable dates, HEIC, near-duplicates, sharing | Revisit after v1. |

@@ -54,6 +54,12 @@ internal sealed class ImageConfiguration : IEntityTypeConfiguration<Image>
         // Queue: pending images of an owner in arrival order.
         image.HasIndex(entity => new { entity.OwnerId, entity.Status, entity.QueueSeq })
             .HasDatabaseName("ix_images_owner_status_queue_seq");
+
+        // Purge: rejected images (any owner) whose grace period ended. Partial, so it
+        // stays tiny.
+        image.HasIndex(entity => entity.RejectedAt)
+            .HasFilter("status = 3")
+            .HasDatabaseName("ix_images_rejected_at");
     }
 }
 

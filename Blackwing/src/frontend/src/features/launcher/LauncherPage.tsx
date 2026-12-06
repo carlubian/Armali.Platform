@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import {
   Hash,
   Images,
@@ -10,10 +11,12 @@ import {
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
-import { householdHour } from '@/app/i18n/formatters'
+import { formatNumber, householdHour } from '@/app/i18n/formatters'
 import { useSession } from '@/app/session/SessionContext'
 import { PageHeader } from '@/components/page/PageHeader'
 import { Badge } from '@/components/ui'
+
+import { fetchLauncherSummary, launcherQueryKey, type LauncherSummary } from './api'
 
 import '@/components/page/Page.css'
 import './LauncherPage.css'
@@ -24,7 +27,6 @@ interface TileDefinition {
   key: TileKey
   icon: LucideIcon
   tone: 'terracotta' | 'aqua' | 'azure' | 'sea' | 'sand' | 'gold'
-  meta?: string
   /** Route of an area that is available; areas without one are still to come. */
   to?: string
 }
@@ -35,15 +37,40 @@ const tiles: TileDefinition[] = [
   { key: 'people', icon: UserRound, tone: 'aqua' },
   { key: 'places', icon: MapPin, tone: 'azure' },
   { key: 'topics', icon: Hash, tone: 'sea' },
-  {
-    key: 'upload',
-    icon: Upload,
-    tone: 'sand',
-    meta: 'tiles.upload.meta',
-    to: '/upload',
-  },
-  { key: 'queue', icon: ListChecks, tone: 'gold' },
+  { key: 'upload', icon: Upload, tone: 'sand', to: '/upload' },
+  { key: 'queue', icon: ListChecks, tone: 'gold', to: '/queue' },
 ]
+
+type Translate = ReturnType<typeof useTranslation<'launcher'>>['t']
+
+function tileMeta(key: TileKey, summary: LauncherSummary | undefined, t: Translate) {
+  if (key === 'upload') return t('tiles.upload.meta')
+  if (summary === undefined) return null
+  switch (key) {
+    case 'gallery':
+      return t('meta.images', {
+        count: summary.validatedImages,
+        formatted: formatNumber(summary.validatedImages),
+      })
+    case 'people':
+    case 'places':
+    case 'topics':
+      return t('meta.tags', {
+        count: summary.tags[key],
+        formatted: formatNumber(summary.tags[key]),
+      })
+    case 'queue': {
+      const waiting = summary.pending + summary.processing
+      const pending = t('meta.pending', { formatted: formatNumber(waiting) })
+      return summary.possibleDuplicates > 0
+        ? `${pending} · ${t('meta.duplicates', {
+            count: summary.possibleDuplicates,
+            formatted: formatNumber(summary.possibleDuplicates),
+          })}`
+        : pending
+    }
+  }
+}
 
 function greetingKey(hour: number): 'morning' | 'afternoon' | 'evening' {
   if (hour >= 5 && hour < 13) return 'morning'
@@ -55,6 +82,11 @@ export function LauncherPage() {
   const { t } = useTranslation('launcher')
   const { session } = useSession()
   const name = session?.displayName ?? ''
+  const summary = useQuery({
+    queryKey: launcherQueryKey,
+    queryFn: ({ signal }) => fetchLauncherSummary(signal),
+  }).data
+  const waiting = summary === undefined ? 0 : summary.pending + summary.processing
 
   return (
     <main className="bw-page armali-aurora">
@@ -62,11 +94,28 @@ export function LauncherPage() {
         <PageHeader
           eyebrow={t(`greeting.${greetingKey(householdHour())}`, { name })}
           title={t('title')}
-          description={t('description')}
+          description={
+            summary === undefined
+              ? t('description')
+              : t('descriptionCount', {
+                  count: summary.validatedImages,
+                  formatted: formatNumber(summary.validatedImages),
+                })
+          }
+          aside={
+            waiting > 0 ? (
+              <Link className="bw-launcher__badge" to="/queue">
+                <Badge tone="gold" dot pulse>
+                  {t('waiting', { count: waiting, formatted: formatNumber(waiting) })}
+                </Badge>
+              </Link>
+            ) : undefined
+          }
         />
 
         <ul className="bw-tiles" aria-label={t('sections')}>
-          {tiles.map(({ key, icon: Icon, tone, meta, to }) => {
+          {tiles.map(({ key, icon: Icon, tone, to }) => {
+            const meta = tileMeta(key, summary, t)
             const content = (
               <>
                 <span
@@ -78,7 +127,7 @@ export function LauncherPage() {
                 <h2 className="bw-tile__title">{t(`tiles.${key}.title`)}</h2>
                 <p className="bw-tile__description">{t(`tiles.${key}.description`)}</p>
                 <div className="bw-tile__foot">
-                  <span className="bw-tile__meta">{meta != null ? t(meta) : null}</span>
+                  <span className="bw-tile__meta">{meta}</span>
                   {to === undefined ? (
                     <Badge tone="neutral">{t('comingSoon')}</Badge>
                   ) : (

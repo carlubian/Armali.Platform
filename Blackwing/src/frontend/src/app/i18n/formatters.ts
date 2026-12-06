@@ -25,3 +25,19 @@ export function householdHour(now: Date = new Date()): number {
   }).format(now)
   return Number(hour)
 }
+
+/** `14 Aug 2025, 19:42` in the household time zone. */
+export function formatDateTime(
+  value: Date | string,
+  language = fallbackLanguage,
+): string {
+  return new Intl.DateTimeFormat(language, {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: householdTimeZone,
+  }).format(typeof value === 'string' ? new Date(value) : value)
+}

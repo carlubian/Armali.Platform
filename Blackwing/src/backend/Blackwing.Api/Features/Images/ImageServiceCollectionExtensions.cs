@@ -1,5 +1,6 @@
 using Blackwing.Api.Features.Images.Delivery;
 using Blackwing.Api.Features.Images.Processing;
+using Blackwing.Api.Features.Images.Queue;
 using Blackwing.Api.Features.Images.Uploads;
 using Blackwing.Api.Platform.Api;
 using Microsoft.Extensions.Options;
@@ -24,6 +25,16 @@ internal static class ImageServiceCollectionExtensions
         services.AddScoped<ImageProcessor>();
         services.AddHostedService<ImageProcessingWorker>();
 
+        services
+            .AddOptions<QueueOptions>()
+            .Bind(configuration.GetSection(QueueOptions.SectionName), binder =>
+                binder.ErrorOnUnknownConfiguration = true)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<QueueOptions>, QueueOptionsValidator>();
+        services.AddScoped<ImageQueueService>();
+        services.AddScoped<RejectedImagePurger>();
+        services.AddHostedService<RejectedImagePurgeWorker>();
+
         return services;
     }
 
@@ -32,6 +43,7 @@ internal static class ImageServiceCollectionExtensions
         var images = endpoints.MapApiGroup("images", "Images").RequireAuthorization();
         images.MapUploadEndpoints();
         images.MapDeliveryEndpoints();
+        images.MapQueueEndpoints();
         return endpoints;
     }
 }

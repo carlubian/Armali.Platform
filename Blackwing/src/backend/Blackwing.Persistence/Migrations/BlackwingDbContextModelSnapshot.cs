@@ -239,6 +239,10 @@ namespace Blackwing.Persistence.Migrations
                     b.HasAlternateKey("Id", "OwnerId")
                         .HasName("ak_images_id_owner_id");
 
+                    b.HasIndex("RejectedAt")
+                        .HasDatabaseName("ix_images_rejected_at")
+                        .HasFilter("status = 3");
+
                     b.HasIndex("OwnerId", "Sha256")
                         .HasDatabaseName("ix_images_owner_sha256");
 

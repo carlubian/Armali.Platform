@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 
 import { formatNumber } from '@/app/i18n/formatters'
 import { Button, Spinner, Toast } from '@/components/ui'
@@ -126,12 +127,9 @@ function ReadyPanel({ uploads }: { uploads: UploadSnapshot }) {
           )}
         </>
       )}
-      <Button variant="secondary" block disabled aria-describedby="bw-ready-soon">
+      <Link className="arm-btn arm-btn--secondary arm-btn--block" to="/queue">
         {t('ready.start')}
-      </Button>
-      <p id="bw-ready-soon" className="bw-ready__hint">
-        {t('ready.startSoon')}
-      </p>
+      </Link>
     </section>
   )
 }

@@ -6,14 +6,34 @@ import { renderApp } from '@/test/renderApp'
 
 afterEach(() => vi.restoreAllMocks())
 
+const summary = {
+  validatedImages: 30412,
+  pending: 180,
+  processing: 4,
+  failed: 0,
+  possibleDuplicates: 3,
+  tags: { people: 312, places: 288, topics: 1 },
+}
+
 describe('LauncherPage', () => {
-  it('greets the user and lists the upcoming areas', async () => {
-    mockFetch(({ url }) => (url === '/api/session' ? json(userSession) : undefined))
+  it('greets the user, shows the counts, and links the available areas', async () => {
+    mockFetch(({ url }) => {
+      if (url === '/api/session') return json(userSession)
+      if (url === '/api/launcher') return json(summary)
+      return undefined
+    })
 
     renderApp('/')
 
     expect(await screen.findByRole('heading', { name: 'Your images' })).toBeVisible()
     expect(screen.getByText(/Good (morning|afternoon|evening), Lucía/)).toBeVisible()
+    expect(
+      await screen.findByText('30,412 images, all private to you. Pick where to go.'),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: '184 waiting in the queue' }),
+    ).toHaveAttribute('href', '/queue')
+
     const tiles = within(screen.getByRole('list', { name: 'Blackwing areas' }))
     for (const name of [
       'Gallery',
@@ -25,10 +45,28 @@ describe('LauncherPage', () => {
     ]) {
       expect(tiles.getByRole('heading', { name })).toBeVisible()
     }
-    expect(tiles.getAllByText('Coming soon')).toHaveLength(5)
+    expect(tiles.getAllByText('Coming soon')).toHaveLength(4)
+    expect(tiles.getByText('312 tags')).toBeVisible()
+    expect(tiles.getByText('1 tag')).toBeVisible()
+    expect(tiles.getByText('184 to tag · 3 possible duplicates')).toBeVisible()
     expect(tiles.getByRole('link', { name: /Upload/ })).toHaveAttribute(
       'href',
       '/upload',
     )
+    expect(tiles.getByRole('link', { name: /Processing queue/ })).toHaveAttribute(
+      'href',
+      '/queue',
+    )
+  })
+
+  it('still works when the counts are unavailable', async () => {
+    mockFetch(({ url }) => (url === '/api/session' ? json(userSession) : undefined))
+
+    renderApp('/')
+
+    expect(
+      await screen.findByText('Your collection is private to you. Pick where to go.'),
+    ).toBeVisible()
+    expect(screen.queryByText(/waiting in the queue/)).not.toBeInTheDocument()
   })
 })

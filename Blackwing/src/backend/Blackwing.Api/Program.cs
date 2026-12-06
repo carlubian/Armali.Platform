@@ -3,6 +3,8 @@ using Blackwing.Api.Features.Accounts;
 using Blackwing.Api.Features.Auth;
 using Blackwing.Api.Features.Images;
 using Blackwing.Api.Features.Images.Storage;
+using Blackwing.Api.Features.Launcher;
+using Blackwing.Api.Features.Tags;
 using Blackwing.Api.Platform.Api;
 using Blackwing.Api.Platform.Health;
 using Blackwing.Api.Platform.Observability;
@@ -22,6 +24,7 @@ builder.Services.AddBlackwingRateLimiting();
 builder.Services.AddBlackwingPersistence(builder.Configuration);
 builder.Services.AddBlackwingImageStorage();
 builder.Services.AddBlackwingImages(builder.Configuration);
+builder.Services.AddScoped<TagService>();
 builder.Services.AddBlackwingHealthChecks();
 builder.Services.AddBlackwingAuth(builder.Configuration);
 
@@ -47,6 +50,8 @@ app.MapBlackwingHealthChecks();
 app.MapSessionEndpoints();
 app.MapAccountEndpoints();
 app.MapImageEndpoints();
+app.MapTagEndpoints();
+app.MapLauncherEndpoints();
 
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 {

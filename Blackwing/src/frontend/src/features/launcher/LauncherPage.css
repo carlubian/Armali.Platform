@@ -109,3 +109,11 @@
     grid-template-columns: 1fr;
   }
 }
+.bw-launcher__badge {
+  text-decoration: none;
+  border-radius: 999px;
+}
+.bw-launcher__badge:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
