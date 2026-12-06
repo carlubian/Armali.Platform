@@ -7,3 +7,7 @@ Each project is generally build and deployed individually.
 ## Segaris
 
 General home ERP and trend analysis tool.
+
+## Blackwing
+
+Image catalog and tag manager.
