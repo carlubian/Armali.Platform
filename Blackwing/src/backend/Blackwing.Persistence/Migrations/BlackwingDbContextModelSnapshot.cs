@@ -22,6 +22,8 @@ namespace Blackwing.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("image_queue_seq");
+
             modelBuilder.Entity("Blackwing.Persistence.Identity.BlackwingRole", b =>
                 {
                     b.Property<int>("Id")
@@ -147,6 +149,249 @@ namespace Blackwing.Persistence.Migrations
                         .HasDatabaseName("UserNameIndex");
 
                     b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Images.Image", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("CapturedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("captured_at");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("content_type");
+
+                    b.Property<DateTimeOffset>("EffectiveAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("effective_at")
+                        .HasComputedColumnSql("coalesce(captured_at, uploaded_at)", true);
+
+                    b.Property<string>("Extension")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("extension");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("failure_reason");
+
+                    b.Property<int?>("Height")
+                        .HasColumnType("integer")
+                        .HasColumnName("height");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("original_file_name");
+
+                    b.Property<int>("OwnerId")
+                        .HasColumnType("integer")
+                        .HasColumnName("owner_id");
+
+                    b.Property<long>("QueueSeq")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("queue_seq")
+                        .HasDefaultValueSql("nextval('image_queue_seq')");
+
+                    b.Property<DateTimeOffset?>("RejectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rejected_at");
+
+                    b.Property<byte[]>("Sha256")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("sha256");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UploadedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("uploaded_at");
+
+                    b.Property<DateTimeOffset?>("ValidatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("validated_at");
+
+                    b.Property<int?>("Width")
+                        .HasColumnType("integer")
+                        .HasColumnName("width");
+
+                    b.HasKey("Id")
+                        .HasName("pk_images");
+
+                    b.HasAlternateKey("Id", "OwnerId")
+                        .HasName("ak_images_id_owner_id");
+
+                    b.HasIndex("OwnerId", "Sha256")
+                        .HasDatabaseName("ix_images_owner_sha256");
+
+                    b.HasIndex("OwnerId", "Status", "QueueSeq")
+                        .HasDatabaseName("ix_images_owner_status_queue_seq");
+
+                    b.HasIndex("OwnerId", "Status", "EffectiveAt", "Id")
+                        .IsDescending(false, false, true, true)
+                        .HasDatabaseName("ix_images_owner_status_effective_at");
+
+                    b.ToTable("images", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_images_sha256_length", "octet_length(sha256) = 32");
+
+                            t.HasCheckConstraint("ck_images_size_bytes", "size_bytes >= 0");
+
+                            t.HasCheckConstraint("ck_images_status", "status BETWEEN 0 AND 4");
+                        });
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Images.UploadJob", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset>("AvailableAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("available_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("ImageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("image_id");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTimeOffset?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_until");
+
+                    b.HasKey("Id")
+                        .HasName("pk_upload_jobs");
+
+                    b.HasIndex("ImageId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_upload_jobs_image_id");
+
+                    b.HasIndex("AvailableAt", "Id")
+                        .HasDatabaseName("ix_upload_jobs_available_at");
+
+                    b.ToTable("upload_jobs", (string)null);
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Tags.ImageTag", b =>
+                {
+                    b.Property<Guid>("ImageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("image_id");
+
+                    b.Property<Guid>("TagId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tag_id");
+
+                    b.Property<int>("OwnerId")
+                        .HasColumnType("integer")
+                        .HasColumnName("owner_id");
+
+                    b.HasKey("ImageId", "TagId")
+                        .HasName("pk_image_tags");
+
+                    b.HasIndex("ImageId", "OwnerId")
+                        .HasDatabaseName("ix_image_tags_image_id_owner_id");
+
+                    b.HasIndex("TagId", "OwnerId", "ImageId")
+                        .HasDatabaseName("ix_image_tags_tag_owner_image");
+
+                    b.ToTable("image_tags", (string)null);
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Tags.Tag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<short>("Category")
+                        .HasColumnType("smallint")
+                        .HasColumnName("category");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<int>("OwnerId")
+                        .HasColumnType("integer")
+                        .HasColumnName("owner_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tags");
+
+                    b.HasAlternateKey("Id", "OwnerId")
+                        .HasName("ak_tags_id_owner_id");
+
+                    b.HasIndex("OwnerId", "Category", "NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tags_owner_category_normalized_name");
+
+                    b.ToTable("tags", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tags_category", "category BETWEEN 0 AND 2");
+                        });
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Tags.TagStar", b =>
+                {
+                    b.Property<Guid>("TagId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tag_id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.HasKey("TagId", "Day")
+                        .HasName("pk_tag_stars");
+
+                    b.ToTable("tag_stars", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<int>", b =>
@@ -279,6 +524,73 @@ namespace Blackwing.Persistence.Migrations
                     b.ToTable("user_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("Blackwing.Persistence.Images.Image", b =>
+                {
+                    b.HasOne("Blackwing.Persistence.Identity.BlackwingUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_images_users_owner_id");
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Images.UploadJob", b =>
+                {
+                    b.HasOne("Blackwing.Persistence.Images.Image", "Image")
+                        .WithOne()
+                        .HasForeignKey("Blackwing.Persistence.Images.UploadJob", "ImageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_upload_jobs_images_image_id");
+
+                    b.Navigation("Image");
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Tags.ImageTag", b =>
+                {
+                    b.HasOne("Blackwing.Persistence.Images.Image", "Image")
+                        .WithMany("Tags")
+                        .HasForeignKey("ImageId", "OwnerId")
+                        .HasPrincipalKey("Id", "OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_image_tags_images_image_id_owner_id");
+
+                    b.HasOne("Blackwing.Persistence.Tags.Tag", "Tag")
+                        .WithMany("Images")
+                        .HasForeignKey("TagId", "OwnerId")
+                        .HasPrincipalKey("Id", "OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_image_tags_tags_tag_id_owner_id");
+
+                    b.Navigation("Image");
+
+                    b.Navigation("Tag");
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Tags.Tag", b =>
+                {
+                    b.HasOne("Blackwing.Persistence.Identity.BlackwingUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tags_users_owner_id");
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Tags.TagStar", b =>
+                {
+                    b.HasOne("Blackwing.Persistence.Tags.Tag", "Tag")
+                        .WithMany("Stars")
+                        .HasForeignKey("TagId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_tag_stars_tags_tag_id");
+
+                    b.Navigation("Tag");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<int>", b =>
                 {
                     b.HasOne("Blackwing.Persistence.Identity.BlackwingRole", null)
@@ -334,6 +646,18 @@ namespace Blackwing.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_user_tokens_users_user_id");
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Images.Image", b =>
+                {
+                    b.Navigation("Tags");
+                });
+
+            modelBuilder.Entity("Blackwing.Persistence.Tags.Tag", b =>
+                {
+                    b.Navigation("Images");
+
+                    b.Navigation("Stars");
                 });
 #pragma warning restore 612, 618
         }

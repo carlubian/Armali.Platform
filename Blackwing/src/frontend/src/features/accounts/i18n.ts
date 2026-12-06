@@ -70,7 +70,7 @@ export const accounts = {
   },
   remove: {
     title: 'Delete account?',
-    body: '{{name}} will be signed out and the account deleted permanently, together with all of their images, tags and stars. This cannot be undone.',
+    body: '{{name}} will be signed out and the account deleted permanently. Accounts that still own images or tags cannot be deleted. This cannot be undone.',
     confirm: 'Delete account',
     deleting: 'Deleting…',
     success: '{{name}} was deleted.',
@@ -79,5 +79,7 @@ export const accounts = {
     'account.self_role_change': 'You cannot change your own role.',
     'account.self_deletion': 'You cannot delete your own account.',
     'account.last_administrator': 'At least one administrator must remain.',
+    'account.has_content':
+      'This account still owns images or tags, so it cannot be deleted.',
   },
 } as const

@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Blackwing.IntegrationTests.Infrastructure;
+using Blackwing.Persistence;
+using Blackwing.Persistence.Tags;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Blackwing.IntegrationTests;
 
@@ -128,6 +131,25 @@ public sealed class AccountTests(PostgresContainerFixture postgres) : ApiTestBas
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, session.StatusCode);
         await again.AssertProblemAsync(HttpStatusCode.NotFound, "resource.not_found");
+    }
+
+    [Fact]
+    public async Task Accounts_that_own_content_cannot_be_deleted()
+    {
+        using var admin = await SignedInAdminAsync();
+        var id = await CreateAccountAsync(admin, "nora", Password);
+        await using (var scope = Factory.Services.CreateAsyncScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<BlackwingDbContext>();
+            database.Tags.Add(Tag.TryCreate(id, TagCategory.People, "Grandma", DateTimeOffset.UtcNow)!);
+            await database.SaveChangesAsync();
+        }
+
+        using var delete = await admin.DeleteAsync($"/api/accounts/{id}");
+        using var list = await admin.GetAsync("/api/accounts");
+
+        await delete.AssertProblemAsync(HttpStatusCode.Conflict, "account.has_content");
+        Assert.Contains("nora", await list.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Blackwing.Api.Features.Auth;
 using Blackwing.Api.Platform.Api;
 using Blackwing.Api.Platform.Security;
+using Blackwing.Persistence;
 using Blackwing.Persistence.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -181,7 +182,9 @@ internal static class AccountEndpoints
     private static async Task<IResult> DeleteAsync(
         int id,
         ClaimsPrincipal principal,
-        UserManager<BlackwingUser> userManager)
+        UserManager<BlackwingUser> userManager,
+        BlackwingDbContext database,
+        CancellationToken cancellationToken)
     {
         var user = await FindAsync(userManager, id);
         if (user.Id == principal.GetUserId())
@@ -194,8 +197,16 @@ internal static class AccountEndpoints
             throw ApiProblemException.Conflict(AccountErrorCodes.LastAdministrator, "At least one administrator must remain.");
         }
 
-        // The account's images, tags, and stars are removed with it once those
-        // features exist (database cascade plus file cleanup).
+        // Owner foreign keys are RESTRICT: an account that still owns images or
+        // tags cannot be deleted. Transferring them to another account is deferred.
+        if (await database.Images.AnyAsync(image => image.OwnerId == user.Id, cancellationToken)
+            || await database.Tags.AnyAsync(tag => tag.OwnerId == user.Id, cancellationToken))
+        {
+            throw ApiProblemException.Conflict(
+                AccountErrorCodes.HasContent,
+                "Accounts that still own images or tags cannot be deleted.");
+        }
+
         var deleted = await userManager.DeleteAsync(user);
         if (!deleted.Succeeded)
         {

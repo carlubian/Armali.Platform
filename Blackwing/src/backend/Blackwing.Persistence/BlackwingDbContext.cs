@@ -1,4 +1,6 @@
 using Blackwing.Persistence.Identity;
+using Blackwing.Persistence.Images;
+using Blackwing.Persistence.Tags;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +14,16 @@ namespace Blackwing.Persistence;
 public sealed class BlackwingDbContext(DbContextOptions<BlackwingDbContext> options)
     : IdentityDbContext<BlackwingUser, BlackwingRole, int>(options)
 {
+    public DbSet<Image> Images => Set<Image>();
+
+    public DbSet<Tag> Tags => Set<Tag>();
+
+    public DbSet<ImageTag> ImageTags => Set<ImageTag>();
+
+    public DbSet<TagStar> TagStars => Set<TagStar>();
+
+    public DbSet<UploadJob> UploadJobs => Set<UploadJob>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -31,6 +43,9 @@ public sealed class BlackwingDbContext(DbContextOptions<BlackwingDbContext> opti
         builder.Entity<IdentityUserLogin<int>>().ToTable("user_logins");
         builder.Entity<IdentityUserToken<int>>().ToTable("user_tokens");
         builder.Entity<IdentityRoleClaim<int>>().ToTable("role_claims");
+
+        builder.HasSequence<long>(ImageConfiguration.QueueSequenceName);
+        builder.ApplyConfigurationsFromAssembly(typeof(BlackwingDbContext).Assembly);
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

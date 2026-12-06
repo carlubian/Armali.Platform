@@ -1,6 +1,7 @@
 using Blackwing.Api.Configuration;
 using Blackwing.Api.Features.Accounts;
 using Blackwing.Api.Features.Auth;
+using Blackwing.Api.Features.Images.Storage;
 using Blackwing.Api.Platform.Api;
 using Blackwing.Api.Platform.Health;
 using Blackwing.Api.Platform.Observability;
@@ -18,6 +19,7 @@ builder.Services.AddBlackwingConfiguration(builder.Configuration);
 builder.Services.AddBlackwingApiConventions();
 builder.Services.AddBlackwingRateLimiting();
 builder.Services.AddBlackwingPersistence(builder.Configuration);
+builder.Services.AddBlackwingImageStorage();
 builder.Services.AddBlackwingHealthChecks();
 builder.Services.AddBlackwingAuth(builder.Configuration);
 

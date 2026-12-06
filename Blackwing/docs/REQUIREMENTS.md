@@ -28,8 +28,9 @@ on the artifact.
 - An initial administrator is created from deployment configuration.
 - Administrators manage accounts: list, create (username + initial password),
   rename, reset password, and delete. An admin cannot delete themselves or the
-  last remaining admin. Deleting an account deletes all its images (rows and
-  files), tags, and stars.
+  last remaining admin. An account that still owns images or tags cannot be
+  deleted (in v1 its owner must empty the collection first; transferring it to
+  another account is deferred).
 - Every user can change their own password.
 - Authentication uses a cookie session; an expired session redirects to login.
 
@@ -80,7 +81,8 @@ upload ──► Processing ──► Pending (queue) ──► Validated (galle
 
 - Belongs to one owner and exactly one of three fixed categories: **People**,
   **Places**, **Topics**. Categories are not configurable.
-- Name: 1–64 characters, trimmed. Unique per owner and category, compared
+- Name: 1–64 characters, trimmed, with repeated internal spaces collapsed to
+  one. Unique per owner and category, compared
   case- and accent-insensitively ("Álvaro" equals "alvaro"). The original
   spelling is displayed.
 - A tag may exist with no images ("No images yet").

@@ -28,7 +28,8 @@ function FormError({ error }: { error: unknown }) {
   const known =
     code === 'account.self_role_change' ||
     code === 'account.self_deletion' ||
-    code === 'account.last_administrator'
+    code === 'account.last_administrator' ||
+    code === 'account.has_content'
   return (
     <div className="bw-alert" role="alert">
       {known ? t(`problems.${code}`) : t('actionError')}

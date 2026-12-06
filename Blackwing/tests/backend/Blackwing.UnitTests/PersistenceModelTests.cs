@@ -24,6 +24,11 @@ public sealed class PersistenceModelTests
 
         Assert.Contains("users", tables);
         Assert.Contains("user_roles", tables);
+        Assert.Contains("images", tables);
+        Assert.Contains("tags", tables);
+        Assert.Contains("image_tags", tables);
+        Assert.Contains("tag_stars", tables);
+        Assert.Contains("upload_jobs", tables);
         Assert.All(tables, table => Assert.Equal(table!.ToLowerInvariant(), table));
     }
 }
