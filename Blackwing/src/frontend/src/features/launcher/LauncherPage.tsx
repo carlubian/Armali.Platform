@@ -34,9 +34,9 @@ interface TileDefinition {
 // Areas land phase by phase; until then a tile is shown but inert.
 const tiles: TileDefinition[] = [
   { key: 'gallery', icon: Images, tone: 'terracotta' },
-  { key: 'people', icon: UserRound, tone: 'aqua' },
-  { key: 'places', icon: MapPin, tone: 'azure' },
-  { key: 'topics', icon: Hash, tone: 'sea' },
+  { key: 'people', icon: UserRound, tone: 'aqua', to: '/tags/people' },
+  { key: 'places', icon: MapPin, tone: 'azure', to: '/tags/places' },
+  { key: 'topics', icon: Hash, tone: 'sea', to: '/tags/topics' },
   { key: 'upload', icon: Upload, tone: 'sand', to: '/upload' },
   { key: 'queue', icon: ListChecks, tone: 'gold', to: '/queue' },
 ]

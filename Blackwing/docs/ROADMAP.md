@@ -4,9 +4,9 @@ Phased plan for v1 plus the decision log. Requirements: `REQUIREMENTS.md`.
 Technical design: `ARCHITECTURE.md`. Each phase ends with green CI, updated docs,
 and something demonstrable end to end.
 
-Current phase: **Phase 4 – Tags And Stars** (not started). Phases 0 –
+Current phase: **Phase 5 – Gallery And Viewer** (not started). Phases 0 –
 Foundation, 1 – Domain, Persistence, And Storage, 2 – Upload, Processing, And
-Delivery, and 3 – Processing Queue are complete.
+Delivery, 3 – Processing Queue, and 4 – Tags And Stars are complete.
 
 ## Phases
 
@@ -70,7 +70,7 @@ retryable; derivatives display correctly for rotated photos.
 **Done when:** a user can tag and validate a full batch using only the keyboard,
 and rejected images disappear permanently after the grace period.
 
-### Phase 4 – Tags And Stars
+### Phase 4 – Tags And Stars (done)
 
 - APIs: list per category (search, A–Z / most starred, letter counts, covers),
   rename, merge, delete with requeue preview and execution, star toggle for
@@ -87,7 +87,8 @@ merging preserves all links and star days.
 - APIs: AND-filtered keyset gallery, month group counts, facets, position and
   neighbours, replace image tags, delete validated image.
 - Frontend: Gallery (URL-backed filters, facet autocomplete, sort, month
-  groups, infinite scroll, keyboard focus), Viewer (navigation in filter,
+  groups, infinite scroll, keyboard focus); tag cards become links to the
+  gallery filtered by their tag, Viewer (navigation in filter,
   preload, tag chips with filter/Ctrl+click/star, download, delete), Viewer tag
   editing with staged changes.
 
@@ -161,5 +162,12 @@ deployed on the household server.
 | Resolved | Reject purge (Phase 3) | Background worker every 10 s deletes rejected images older than 30 s (`Blackwing:Queue`) with one `DELETE … RETURNING` statement (an image restored meanwhile is never selected), then removes their files; partial index `ix_images_rejected_at`. |
 | Resolved | Pinned tags and progress (Phase 3) | Alt+P toggles the pin of the last tag added (several tags can be pinned); pinned tags are added to every image without a draft. "N of M done" counts this tab's decisions against decisions plus the server's remaining queue. |
 | Resolved | Launcher counts (Phase 3) | `GET /api/launcher` returns validated, pending, processing, failed, possible-duplicate, and per-category tag counts. The queue tile opens the queue; Gallery and tag tiles show counts but stay "Coming soon" until their phase. |
+| Resolved | Tags view API (Phase 4) | `GET /api/tags?category=&q=&sort=` (`name` or `stars`) returns the whole category (no paging at the 2,000-tag target) with cover, validated image count, star total and `starredToday`, the 27 letter counts (A–Z then `#`), and the three category counts. Covers load lazily in the browser. |
+| Resolved | Initials (Phase 4) | Taken from the normalized name, so accents and Ñ join their base letter (Á→A, Ñ→N); names not starting with a–z go to a `#` section after Z. |
+| Resolved | Most starred layout (Phase 4) | One flat grid ranked by stars, then validated images, then name; the letter bar and sections show only in A–Z. |
+| Resolved | Tag cards before the gallery (Phase 4) | Cards are not links until Phase 5 adds the filtered gallery. |
+| Resolved | Rename conflict (Phase 4) | `PATCH /api/tags/{id}`; another tag's name answers `409 tag.name_taken` with `existingTagId`/`existingTagName`, and the dialog offers "Merge into … instead". A new spelling of the same name is allowed. |
+| Resolved | Merge and delete (Phase 4) | `POST /api/tags/{id}/merge` (`400 tag.merge_into_itself`, `400 tag.category_mismatch`) and `DELETE /api/tags/{id}` (returns `requeued`) lock the tags `FOR UPDATE` in one transaction. `GET /api/tags/{id}/deletion` previews stay/requeue counts with up to 8 requeue thumbnails; the card menu asks for it when opened. |
+| Resolved | Star API (Phase 4) | `PUT` / `DELETE /api/tags/{id}/star` set or take back today's (`Europe/Madrid`) star idempotently; the view patches the card in place without re-sorting. |
 | Deferred | Transfer a collection when deleting an account | A future version lets an admin move the account's images, tags, and stars to another account as part of deletion. |
 | Deferred | Bulk download, manual cover, editable dates, HEIC, near-duplicates, sharing | Revisit after v1. |

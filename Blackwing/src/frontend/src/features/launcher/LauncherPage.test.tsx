@@ -45,7 +45,7 @@ describe('LauncherPage', () => {
     ]) {
       expect(tiles.getByRole('heading', { name })).toBeVisible()
     }
-    expect(tiles.getAllByText('Coming soon')).toHaveLength(4)
+    expect(tiles.getAllByText('Coming soon')).toHaveLength(1)
     expect(tiles.getByText('312 tags')).toBeVisible()
     expect(tiles.getByText('1 tag')).toBeVisible()
     expect(tiles.getByText('184 to tag · 3 possible duplicates')).toBeVisible()
@@ -56,6 +56,14 @@ describe('LauncherPage', () => {
     expect(tiles.getByRole('link', { name: /Processing queue/ })).toHaveAttribute(
       'href',
       '/queue',
+    )
+    expect(tiles.getByRole('link', { name: /People/ })).toHaveAttribute(
+      'href',
+      '/tags/people',
+    )
+    expect(tiles.getByRole('link', { name: /Topics/ })).toHaveAttribute(
+      'href',
+      '/tags/topics',
     )
   })
 

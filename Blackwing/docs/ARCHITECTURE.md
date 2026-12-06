@@ -201,11 +201,21 @@ Native dependency: `NetVips.Native.linux-x64` is bundled in the backend image;
   whole-name match, stars, validated image count).
 - Launcher: `GET /api/launcher` (validated, pending, processing, failed,
   possible duplicates, tag counts per category).
-- Tag delete: in one transaction, find validated images whose only tag is the
-  deleted one, set them back to `Pending` (new `queue_seq`, `validated_at`
-  null), then delete the tag (cascade removes links and stars).
-- Merge: insert target links `ON CONFLICT DO NOTHING`, copy star days
-  `ON CONFLICT DO NOTHING`, delete source; one transaction.
+- Tags view: `GET /api/tags?category=&q=&sort=name|stars` (whole category with
+  cover id, validated image count, star total, `starredToday`, initial; letter
+  counts A–Z + `#`; category counts). Rename `PATCH /api/tags/{id}`
+  (`409 tag.name_taken` carries `existingTagId`). Stars `PUT`/`DELETE
+  /api/tags/{id}/star` for today in `Europe/Madrid`, idempotent.
+- Tag delete: `GET /api/tags/{id}/deletion` previews stay/requeue counts (and up
+  to 8 requeue ids); `DELETE /api/tags/{id}` locks the tag (`FOR UPDATE`, so a
+  concurrent validation linking it waits), sets validated images whose only tag
+  is the deleted one back to `Pending` (new `queue_seq`, `validated_at` null),
+  then deletes the tag (cascade removes links and stars); one transaction,
+  returns `requeued`.
+- Merge: `POST /api/tags/{id}/merge` with `{ targetTagId }` locks both tags in id
+  order, checks the category (`400 tag.category_mismatch`, `400
+  tag.merge_into_itself`), inserts target links `ON CONFLICT DO NOTHING`, copies
+  star days `ON CONFLICT DO NOTHING`, deletes the source; one transaction.
 
 ### 2.5 Gallery Queries
 

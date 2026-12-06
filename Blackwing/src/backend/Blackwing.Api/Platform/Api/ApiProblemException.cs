@@ -9,7 +9,8 @@ internal sealed class ApiProblemException(
     string code,
     string title,
     string? detail = null,
-    IReadOnlyDictionary<string, string[]>? errors = null)
+    IReadOnlyDictionary<string, string[]>? errors = null,
+    IReadOnlyDictionary<string, object?>? extensions = null)
     : Exception(detail ?? title)
 {
     public int StatusCode { get; } = statusCode;
@@ -21,6 +22,9 @@ internal sealed class ApiProblemException(
     public string? Detail { get; } = detail;
 
     public IReadOnlyDictionary<string, string[]>? Errors { get; } = errors;
+
+    /// <summary>Extra members of the problem body that help the client recover.</summary>
+    public IReadOnlyDictionary<string, object?>? Extensions { get; } = extensions;
 
     public static ApiProblemException NotFound() => new(
         StatusCodes.Status404NotFound,

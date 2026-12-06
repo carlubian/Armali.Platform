@@ -15,6 +15,7 @@ import { LoginPage } from '@/features/auth/LoginPage'
 import { LauncherPage } from '@/features/launcher/LauncherPage'
 import { ProfilePage } from '@/features/profile/ProfilePage'
 import { QueuePage } from '@/features/queue/QueuePage'
+import { TagsPage } from '@/features/tags/TagsPage'
 import { UploadManagerProvider } from '@/features/upload/UploadManagerContext'
 import { UploadPage } from '@/features/upload/UploadPage'
 
@@ -84,6 +85,15 @@ export function AppRouter() {
             </FeatureBoundary>
           }
         />
+        <Route
+          path="tags/:category"
+          element={
+            <FeatureBoundary>
+              <TagsPage />
+            </FeatureBoundary>
+          }
+        />
+        <Route path="tags" element={<Navigate to="/tags/people" replace />} />
         <Route
           path="admin/accounts"
           element={

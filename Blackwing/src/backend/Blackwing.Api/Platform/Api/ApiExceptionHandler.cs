@@ -58,6 +58,11 @@ internal sealed class ApiExceptionHandler(
             problem.Extensions["errors"] = exception.Errors;
         }
 
+        foreach (var (name, value) in exception.Extensions ?? new Dictionary<string, object?>())
+        {
+            problem.Extensions[name] = value;
+        }
+
         return problem;
     }
 }

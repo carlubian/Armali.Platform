@@ -25,6 +25,8 @@ builder.Services.AddBlackwingPersistence(builder.Configuration);
 builder.Services.AddBlackwingImageStorage();
 builder.Services.AddBlackwingImages(builder.Configuration);
 builder.Services.AddScoped<TagService>();
+builder.Services.AddScoped<TagListingService>();
+builder.Services.AddScoped<TagRemovalService>();
 builder.Services.AddBlackwingHealthChecks();
 builder.Services.AddBlackwingAuth(builder.Configuration);
 
