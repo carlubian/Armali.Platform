@@ -1,239 +1,243 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ChangeEvent, DragEvent } from 'react'
-import { AlertTriangle, CheckCircle2, Copy, RotateCw, UploadCloud } from 'lucide-react'
-import { ACCEPTED_TYPES, MAX_FILE_BYTES, csrf, fetchJobs, retryJob, uploadFile } from './api'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 
-type ItemStatus = 'uploading' | 'processing' | 'done' | 'duplicate' | 'rejected' | 'failed'
+import { formatNumber } from '@/app/i18n/formatters'
+import { Button, Spinner, Toast } from '@/components/ui'
 
-type Item = {
-  id: string
-  name: string
-  sizeLabel: string
-  previewUrl: string
-  status: ItemStatus
-  progress: number
-  jobId?: string
-  reason?: string | null
-  recoverable?: boolean
+import { fetchUploadSummary, maxBatchFiles, uploadSummaryQueryKey } from './api'
+import { formatDuration } from './formatting'
+import { UploadDropzone } from './UploadDropzone'
+import { useUploadManager, useUploads } from './UploadManagerContext'
+import type { UploadItem, UploadSnapshot } from './uploadManager'
+import { UploadRow } from './UploadRow'
+
+import '@/components/page/Page.css'
+import './UploadPage.css'
+
+// Rows that need attention first, then the ones moving, then the finished ones.
+const order: Record<UploadItem['state'], number> = {
+  uploadFailed: 0,
+  processingFailed: 1,
+  rejected: 2,
+  uploading: 3,
+  waiting: 4,
+  processing: 5,
+  queued: 6,
 }
 
-const REASON_LABELS: Record<string, string> = {
-  too_large: 'Too large — the limit is 100 MB',
-  unsupported_format: 'Unsupported format — use JPEG, PNG or WebP',
-  invalid_image: 'The file could not be read as an image',
-  processing_error: 'Processing failed — you can retry',
-  storage_error: 'Could not be stored — you can retry',
-  staging_missing: 'The upload expired before it was processed',
-}
+function BatchHeader({ uploads }: { uploads: UploadSnapshot }) {
+  const { t } = useTranslation('upload')
+  const { counts } = uploads
+  const done = counts.uploaded + counts.failed
 
-function reasonLabel(reason?: string | null) {
-  return (reason && REASON_LABELS[reason]) || 'Upload failed'
-}
-
-function formatSize(bytes: number) {
-  if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MB`
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`
-}
-
-export function UploadPage() {
-  const [items, setItems] = useState<Item[]>([])
-  const [dragActive, setDragActive] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  const update = useCallback((id: string, patch: Partial<Item>) => {
-    setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)))
-  }, [])
-
-  const addFiles = useCallback(
-    async (fileList: FileList | null) => {
-      const files = Array.from(fileList ?? [])
-      if (files.length === 0) return
-
-      const accepted: { id: string; file: File }[] = []
-      const created: Item[] = files.map((file) => {
-        const id = crypto.randomUUID()
-        const base: Item = {
-          id,
-          name: file.name,
-          sizeLabel: formatSize(file.size),
-          previewUrl: URL.createObjectURL(file),
-          status: 'uploading',
-          progress: 0,
-        }
-        if (!ACCEPTED_TYPES.includes(file.type as (typeof ACCEPTED_TYPES)[number]))
-          return { ...base, status: 'rejected', reason: 'unsupported_format' }
-        if (file.size > MAX_FILE_BYTES) return { ...base, status: 'rejected', reason: 'too_large' }
-        accepted.push({ id, file })
-        return base
-      })
-
-      setItems((current) => [...created, ...current])
-      if (accepted.length === 0) return
-
-      const token = await csrf()
-      accepted.forEach(({ id, file }) => {
-        uploadFile(file, token, (percent) => update(id, { progress: percent }))
-          .then((result) => {
-            if (result.status === 'accepted') update(id, { status: 'processing', progress: 100, jobId: result.jobId ?? undefined })
-            else if (result.status === 'duplicate') update(id, { status: 'duplicate', progress: 100 })
-            else update(id, { status: 'rejected', reason: result.reason })
-          })
-          .catch(() => update(id, { status: 'failed', reason: 'storage_error', recoverable: false }))
-      })
-    },
-    [update],
-  )
-
-  // Poll the worker while any file is still being processed, reconciling each item
-  // with its job's outcome. The interval tears down once nothing is in flight.
-  useEffect(() => {
-    if (!items.some((item) => item.status === 'processing')) return
-    const timer = window.setInterval(async () => {
-      let jobs
-      try {
-        jobs = await fetchJobs()
-      } catch {
-        return
-      }
-      setItems((current) =>
-        current.map((item) => {
-          if (item.status !== 'processing' || !item.jobId) return item
-          const job = jobs.find((candidate) => candidate.id === item.jobId)
-          if (!job) return item
-          if (job.status === 'Completed') return { ...item, status: 'done' }
-          if (job.status === 'Duplicate') return { ...item, status: 'duplicate' }
-          if (job.status === 'Failed') return { ...item, status: 'failed', reason: job.failureCode, recoverable: job.recoverable }
-          return item
-        }),
-      )
-    }, 1200)
-    return () => window.clearInterval(timer)
-  }, [items])
-
-  useEffect(() => () => items.forEach((item) => URL.revokeObjectURL(item.previewUrl)), [items])
-
-  const retry = useCallback(
-    async (item: Item) => {
-      if (!item.jobId) return
-      update(item.id, { status: 'processing', progress: 100, reason: null })
-      try {
-        await retryJob(item.jobId)
-      } catch {
-        update(item.id, { status: 'failed', reason: 'processing_error', recoverable: true })
-      }
-    },
-    [update],
-  )
-
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault()
-    setDragActive(false)
-    void addFiles(event.dataTransfer.files)
-  }
-
-  function onInputChange(event: ChangeEvent<HTMLInputElement>) {
-    void addFiles(event.target.files)
-    event.target.value = ''
+  let title: string
+  let detail: string
+  if (uploads.isSending) {
+    title = t('batch.uploading', {
+      done: formatNumber(done),
+      total: formatNumber(counts.total),
+    })
+    detail =
+      uploads.etaSeconds === null
+        ? t('batch.etaUnknown')
+        : t('batch.eta', { time: formatDuration(uploads.etaSeconds, t) })
+  } else if (counts.processing > 0) {
+    title = t('batch.processing', { count: counts.processing })
+    detail = t('batch.keepWorking')
+  } else {
+    title = t('batch.done')
+    detail = ''
   }
 
   return (
-    <section>
-      <div className="eyebrow">BLACKWING</div>
-      <h1>Upload</h1>
-      <p>Images land in pending review, whether you add one or hundreds at once. Tags are assigned afterward, in Review.</p>
-
+    <div className="bw-batch__head">
+      <div className="bw-batch__title-row">
+        <div className="bw-batch__title">
+          {uploads.isActive && <Spinner size={20} label={title} />}
+          <h2>{title}</h2>
+        </div>
+        {detail !== '' && <span className="bw-batch__detail">{detail}</span>}
+      </div>
       <div
-        className={dragActive ? 'upload-zone drag-active' : 'upload-zone'}
-        onDragOver={(event) => {
-          event.preventDefault()
-          setDragActive(true)
-        }}
-        onDragLeave={(event) => {
-          event.preventDefault()
-          setDragActive(false)
-        }}
-        onDrop={onDrop}
+        className="bw-progress"
+        role="progressbar"
+        aria-label={title}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(uploads.progress * 100)}
       >
-        <span className="upload-badge">
-          <UploadCloud size={26} />
-        </span>
-        <h2>Drag images here</h2>
-        <p>or browse your device — single or bulk</p>
-        <button type="button" className="button upload-browse" onClick={() => inputRef.current?.click()}>
-          Browse files
-        </button>
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept="image/jpeg,image/png,image/webp"
-          onChange={onInputChange}
+        <div
+          className="bw-progress__bar"
+          style={{ width: `${uploads.progress * 100}%` }}
         />
       </div>
-      <p className="hint">JPEG, PNG and WebP · maximum 100 MB per file</p>
+    </div>
+  )
+}
 
-      {items.length > 0 && (
-        <ul className="upload-list">
-          {items.map((item) => (
-            <li key={item.id} className="upload-item">
-              <img className="upload-thumb" src={item.previewUrl} alt="" />
-              <div className="upload-meta">
-                <div className="upload-name">{item.name}</div>
-                <div className="upload-sub">{item.sizeLabel}</div>
-                {(item.status === 'uploading' || item.status === 'processing') && (
-                  <div className="upload-track">
-                    <div
-                      className={item.status === 'processing' ? 'upload-fill indeterminate' : 'upload-fill'}
-                      style={{ width: `${item.progress}%` }}
-                    />
-                  </div>
-                )}
-              </div>
-              <div className="upload-status">
-                <StatusLabel item={item} onRetry={() => retry(item)} />
-              </div>
-            </li>
-          ))}
-        </ul>
+function ReadyPanel({ uploads }: { uploads: UploadSnapshot }) {
+  const { t } = useTranslation('upload')
+  const summary = useQuery({
+    queryKey: uploadSummaryQueryKey,
+    queryFn: ({ signal }) => fetchUploadSummary(signal),
+    refetchInterval: uploads.isActive ? 3_000 : false,
+  })
+  // Refresh as soon as an item of this batch changes state.
+  const finished = uploads.counts.queued + uploads.counts.failed
+  const { refetch } = summary
+  useEffect(() => {
+    if (finished > 0) void refetch()
+  }, [finished, refetch])
+
+  const data = summary.data
+  const fromBatch = uploads.counts.queued
+  const earlier = data === undefined ? 0 : Math.max(0, data.pending - fromBatch)
+
+  return (
+    <section className="bw-ready" aria-labelledby="bw-ready-title">
+      <div id="bw-ready-title" className="armali-eyebrow">
+        {t('ready.eyebrow')}
+      </div>
+      {data === undefined ? (
+        summary.isError ? (
+          <p className="bw-ready__body">{t('ready.unavailable')}</p>
+        ) : (
+          <Spinner size={28} />
+        )
+      ) : (
+        <>
+          <div className="bw-ready__count">{formatNumber(data.pending)}</div>
+          <p className="bw-ready__body">
+            {fromBatch > 0
+              ? t('ready.body', {
+                  batch: formatNumber(fromBatch),
+                  earlier: formatNumber(earlier),
+                })
+              : t('ready.bodyIdle')}
+          </p>
+          {(data.processing > 0 || data.failed > 0) && (
+            <ul className="bw-ready__notes">
+              {data.processing > 0 && (
+                <li>{t('ready.processing', { count: data.processing })}</li>
+              )}
+              {data.failed > 0 && <li>{t('ready.failed', { count: data.failed })}</li>}
+            </ul>
+          )}
+        </>
       )}
+      <Link className="arm-btn arm-btn--secondary arm-btn--block" to="/queue">
+        {t('ready.start')}
+      </Link>
     </section>
   )
 }
 
-function StatusLabel({ item, onRetry }: { item: Item; onRetry: () => void }) {
-  switch (item.status) {
-    case 'uploading':
-      return <span className="status-muted">Uploading… {item.progress}%</span>
-    case 'processing':
-      return <span className="status-muted">Processing…</span>
-    case 'done':
-      return (
-        <span className="status-ok">
-          <CheckCircle2 size={15} /> Added to pending review
-        </span>
-      )
-    case 'duplicate':
-      return (
-        <span className="status-muted">
-          <Copy size={15} /> Already in your gallery
-        </span>
-      )
-    case 'rejected':
-      return (
-        <span className="status-error">
-          <AlertTriangle size={15} /> {reasonLabel(item.reason)}
-        </span>
-      )
-    case 'failed':
-      return (
-        <span className="status-error">
-          <AlertTriangle size={15} /> {reasonLabel(item.reason)}
-          {item.recoverable && (
-            <button type="button" className="link-button" onClick={onRetry}>
-              <RotateCw size={14} /> Retry
-            </button>
-          )}
-        </span>
-      )
-  }
+export function UploadPage() {
+  const { t } = useTranslation('upload')
+  const manager = useUploadManager()
+  const uploads = useUploads()
+  const [overflow, setOverflow] = useState(0)
+
+  const rows = useMemo(
+    () => [...uploads.items].sort((a, b) => order[a.state] - order[b.state]),
+    [uploads.items],
+  )
+  const { counts } = uploads
+  const retryable = uploads.items.some((item) => item.state === 'uploadFailed')
+  const clearable = uploads.items.some(
+    (item) => !['waiting', 'uploading', 'processing'].includes(item.state),
+  )
+
+  return (
+    <main className="bw-page">
+      <div className="bw-page__body bw-upload">
+        <div className="bw-page__header">
+          <div className="bw-page__heading">
+            <div className="armali-eyebrow">{t('eyebrow')}</div>
+            <h1>{t('title')}</h1>
+          </div>
+        </div>
+
+        <div className="bw-upload__layout">
+          <div className="bw-upload__main">
+            <UploadDropzone
+              onFiles={(files) => setOverflow(manager.add(files).overflow)}
+            />
+            {overflow > 0 && (
+              <Toast
+                tone="gold"
+                role="alert"
+                onClose={() => setOverflow(0)}
+                closeLabel={t('common.close', { ns: 'platform' })}
+              >
+                {t('dropzone.overflow', { count: overflow, max: maxBatchFiles })}
+              </Toast>
+            )}
+
+            <section className="bw-batch" aria-label={t('batch.label')}>
+              {counts.total === 0 ? (
+                <p className="bw-batch__empty">{t('batch.empty')}</p>
+              ) : (
+                <>
+                  <BatchHeader uploads={uploads} />
+                  <ul className="bw-batch__rows" aria-label={t('batch.label')}>
+                    {rows.map((item) => (
+                      <UploadRow
+                        key={item.key}
+                        item={item}
+                        onRetry={(key) => manager.retry(key)}
+                      />
+                    ))}
+                  </ul>
+                  <div className="bw-batch__foot">
+                    <span>
+                      {t('batch.summary', {
+                        uploaded: formatNumber(counts.uploaded),
+                        failed: formatNumber(counts.failed),
+                        waiting: formatNumber(counts.waiting + counts.uploading),
+                        total: formatNumber(counts.total),
+                      })}
+                    </span>
+                    <span className="bw-batch__actions">
+                      {retryable && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => manager.retryAllFailed()}
+                        >
+                          {t('batch.retryAll')}
+                        </Button>
+                      )}
+                      {clearable && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => manager.clearFinished()}
+                        >
+                          {t('batch.clear')}
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                </>
+              )}
+            </section>
+          </div>
+
+          <aside className="bw-upload__aside">
+            <ReadyPanel uploads={uploads} />
+            <section className="bw-tips" aria-labelledby="bw-tips-title">
+              <h2 id="bw-tips-title">{t('tips.title')}</h2>
+              <p>{t('tips.progress')}</p>
+              <p>{t('tips.duplicates')}</p>
+              <p>{t('tips.order')}</p>
+              <p>{t('tips.leaving')}</p>
+            </section>
+          </aside>
+        </div>
+      </div>
+    </main>
+  )
 }

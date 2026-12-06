@@ -1,23 +1,52 @@
+# Blackwing ingress and static server.
+#
+# The frontend image is the only service published on the host. It serves the
+# compiled single-page application and proxies /api/* to the backend over the
+# internal Compose network. Plain HTTP on the trusted household network; TLS is
+# out of scope.
+
+{
+	auto_https off
+	admin off
+}
+
 :80 {
 	encode gzip
 
-	# API calls are reverse-proxied to the backend. This must live in its own
-	# `handle` block: Caddy's `try_files` (below) rewrites unmatched paths to
-	# /index.html *before* a plain request matcher on reverse_proxy would run,
-	# so a matcher-based proxy never sees /api/* and the SPA fallback answers it
-	# with index.html (HTTP 200 HTML), making the frontend's JSON parse throw and
-	# login fail silently. `handle` blocks are mutually exclusive and ordered, so
-	# /api/* is proxied and never reaches the fallback.
+	# Security headers on every response (SPA and API). Everything the app loads
+	# is its own (bundled fonts, same-origin API and images); inline style
+	# attributes from React need 'unsafe-inline' for styles only.
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	# Backend REST API. Health endpoints stay internal to the Compose network.
+	# The upload limit is enforced by the backend; Caddy does not buffer bodies.
 	handle /api/* {
-		reverse_proxy backend:8080
+		reverse_proxy {$BLACKWING_BACKEND_UPSTREAM:backend:8080}
 	}
 
 	handle {
 		root * /srv
+
+		# Fingerprinted build assets are immutable.
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
+
+		# The application shell is never cached so a deployment is picked up at once.
 		header /index.html Cache-Control "no-store"
+
+		# SPA fallback: unknown paths get the application shell for client routing.
 		try_files {path} /index.html
 		file_server
+	}
+
+	log {
+		output stdout
+		format console
 	}
 }

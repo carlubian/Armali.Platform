@@ -1,152 +1,363 @@
 # Blackwing Architecture
 
-## Status
+Technical decisions for Blackwing v1. Functional behavior is defined in
+`REQUIREMENTS.md`. The stack deliberately mirrors Segaris (sibling directory
+`../Segaris`) so conventions, tooling, and operational knowledge carry over, but
+Blackwing is an independent application: its own solution, database, images,
+Compose project, and CI workflows. No code is shared at build time; patterns are
+copied and adapted.
 
-Phase 1 design. High-level architecture agreed for Blackwing. It records the
-intended shape and the reasoning behind the main decisions; it does not define
-implementation steps or milestones. See `REQUIREMENTS.md` for the functional
-source of truth.
+## 1. Repository Shape
 
-## Overview
-
-Blackwing is a **standalone web application** in the Armali.Platform monorepo, a
-sibling to Segaris and Belfalas. It reuses the proven Segaris technology stack
-and identity patterns but runs as its own independently built and deployed app,
-with its own database and storage volume.
-
-## Technology Stack
-
-- **Backend:** C# / ASP.NET, layered (API + Persistence + Shared, following the
-  Segaris shape). Minimal-API endpoints grouped by concern.
-- **Database:** **PostgreSQL** as the primary provider. Relational needs are
-  real (many-to-many tags, prefix autocomplete, faceted filtering, tag merges)
-  and concurrency is multi-user, so Postgres is the natural fit. A SQLite second
-  provider may be added later if useful, but is not required for v1.
-- **Frontend:** React 19 + Vite, aligned with Segaris (TanStack Query,
-  React Router, React Hook Form + Zod, i18next).
-- **Deployment:** Docker Compose with backend, frontend (served by Caddy), a
-  Postgres container, and a persistent **image storage volume**. Registered in
-  the monorepo CI alongside Segaris and Belfalas.
-
-## Why the DB is not the bottleneck
-
-At ~25,000 images and ~50/week growth, the relational footprint is tiny: the
-images table stays in the tens of thousands, and the image↔tag join reaches at
-most a few hundred thousand rows. The engineering attention goes to **image
-storage and delivery**, not to query scale.
-
-## Image Storage
-
-Because images enter **only** through the application's upload flow, Blackwing
-controls the on-disk layout end to end. Storage is **content-addressable within
-each user**:
-
-```
-/data/blackwing/{userId}/{ab}/{cd}/{sha256}.orig          ← original bytes
-/data/blackwing/{userId}/{ab}/{cd}/{sha256}.preview.webp  ← medium preview
-/data/blackwing/{userId}/{ab}/{cd}/{sha256}.thumb.webp    ← grid thumbnail
+```text
+Blackwing/
+|-- src/
+|   |-- backend/
+|   |   |-- Blackwing.Api/           ASP.NET Core host, endpoints, services, worker
+|   |   |-- Blackwing.Persistence/   EF Core DbContext, mappings, migrations (PostgreSQL)
+|   |   `-- Blackwing.slnx
+|   `-- frontend/                    React + TypeScript SPA (Vite), Caddyfile, Dockerfile
+|-- tests/
+|   |-- backend/                     Unit + integration tests (Testcontainers PostgreSQL)
+|   `-- frontend/                    Playwright end-to-end tests
+|-- deploy/compose/                  Compose files (production, local build, Windows, infra)
+|-- scripts/                         Repeatable dev/ops commands (PowerShell + sh)
+|-- docs/                            REQUIREMENTS, ARCHITECTURE, ROADMAP, operations/
+|-- AGENTS.md / CLAUDE.md / README.md
 ```
 
-- Files are addressed by the **SHA-256** of the original bytes; the first two
-  byte-pairs shard the tree so no directory holds an unbounded number of files.
-- **Per-user deduplication** falls out for free: re-uploading the same picture
-  maps to the same hash and does not duplicate bytes. Deduplication is scoped
-  per user to preserve isolation (two users uploading the same file keep
-  independent copies).
-- The database stores the `sha256` and metadata, **not** a fragile path, so the
-  layout can evolve without rewriting records.
-- Physical separation by `userId` is defense in depth; it is **not** the primary
-  privacy boundary (see Serving).
+Root files mirror Segaris: `global.json` (.NET 10 SDK), `Directory.Build.props`
+(analyzers, warnings as errors), `Directory.Packages.props` (central package
+versions).
 
-### Derivatives and processing
+## 2. Backend
 
-On upload the backend, off the request's critical path where practical:
+- .NET 10, ASP.NET Core Minimal APIs grouped by feature: `Auth`, `Accounts`,
+  `Images` (upload, queue, gallery, delivery), `Tags`, `Launcher`, `Maintenance`.
+- One `BlackwingDbContext`, **PostgreSQL only** (no SQLite provider, no dual
+  migration assemblies). Migrations are applied automatically at startup.
+- Authentication: ASP.NET Core Identity with cookie sessions, antiforgery for
+  unsafe methods, `User`/`Admin` roles, seeded initial admin from configuration.
+  Data Protection keys persisted to a mounted directory.
+- Every query on images, tags, and stars is scoped by the current user id in the
+  service layer; a missing or foreign id returns `404` (no existence leak).
+- Errors: RFC 7807 ProblemDetails with stable error codes and a trace id.
+- OpenAPI document + Scalar UI in development.
+- Routes: `/api/session` (sign in/out, current user, antiforgery token, change
+  own password) and `/api/accounts` (admin-only account management). Feature
+  routes follow under `/api/<feature>`.
+- PostgreSQL names are snake_case (EFCore.NamingConventions); Identity uses
+  `int` keys and tables `users`, `roles`, `user_roles`, and so on.
+- Logging: Serilog to console (structured). Health: `/health/live`,
+  `/health/ready` (database + storage writable).
+- Clock and time zone injected (`TimeProvider`, `Europe/Madrid`) for star days
+  and month grouping.
 
-- Computes the SHA-256 and rejects an exact per-user duplicate.
-- Reads dimensions, EXIF **capture date**, and EXIF **orientation** (derivatives
-  are rotated upright).
-- Generates two derivatives — a **thumbnail** for gallery grids and a **preview**
-  for the detail view — normalized to a web-friendly format (e.g. WebP). The
-  **original** is kept untouched and served only on explicit demand / download.
-- The image-processing library choice (e.g. a permissively licensed option) is
-  an implementation-phase decision; licensing will be checked at that point.
+### 2.1 Data Model
 
-## Image Serving
-
-Images are **never** exposed as public static files. Delivery goes through
-authorized endpoints:
-
+```text
+users (Identity)
+images
+  id uuid PK (UUIDv7, app-generated), owner_id FK restrict, status smallint
+  (0 Processing, 1 Pending, 2 Validated, 3 Rejected, 4 Failed), original_file_name(255),
+  content_type, extension, size_bytes, width null, height null, sha256 bytea (32, checked),
+  captured_at timestamptz null, uploaded_at timestamptz,
+  effective_at timestamptz GENERATED (coalesce(captured_at, uploaded_at)) STORED,
+  validated_at null, rejected_at null, failure_reason null,
+  queue_seq bigint DEFAULT nextval('image_queue_seq') (arrival order; requeue takes a new value)
+  unique (id, owner_id)
+  idx: (owner_id, status, effective_at desc, id desc) · (owner_id, sha256) · (owner_id, status, queue_seq)
+tags
+  id uuid PK, owner_id FK restrict, category smallint (0 People, 1 Places, 2 Topics), name(64),
+  normalized_name(128), created_at;  unique (owner_id, category, normalized_name);  unique (id, owner_id)
+image_tags
+  image_id, tag_id, owner_id; PK (image_id, tag_id);
+  FK (image_id, owner_id) -> images cascade; FK (tag_id, owner_id) -> tags cascade;
+  idx (tag_id, owner_id, image_id)
+tag_stars
+  tag_id FK cascade, day date; PK (tag_id, day)
+upload_jobs
+  id bigint identity PK, image_id FK cascade unique, attempts, available_at, locked_until null,
+  last_error null, created_at; idx (available_at, id)
 ```
-GET /api/images/{id}/thumb
-GET /api/images/{id}/preview
-GET /api/images/{id}/original
+
+- Image ids are UUIDv7 generated by the application (time ordered, so B-tree
+  inserts stay local); the id is known before the upload is staged.
+- `owner_id` takes part in both `image_tags` foreign keys, so the database itself
+  rejects a link between two collections.
+- Owner foreign keys are `RESTRICT`: an account that still owns images or tags
+  cannot be deleted (the API answers `409 account.has_content`). Transferring a
+  collection to another account during deletion is deferred.
+- Per-owner scoping goes through `OwnedBy(ownerId)` query extensions
+  (`Blackwing.Persistence.Ownership`); stars are scoped through their tag.
+- Unique-name conflicts are recognised with `PostgresErrors.IsUniqueViolation`
+  on `ux_tags_owner_category_normalized_name`.
+
+- Tag `name` = trimmed, with internal whitespace runs collapsed to one space
+  (1–64 characters). `normalized_name` = that, lower-cased and accent-stripped
+  (Unicode NFD minus non-spacing marks, recomposed with NFC). Computed in the
+  application (`TagNames`).
+- Star total and image counts are computed with aggregate queries; denormalized
+  counters are only introduced if measurements require it.
+- Cover = top-1 validated image per tag by `effective_at desc` (lateral join in
+  the tag listing query).
+
+### 2.2 File Storage
+
+`IImageStore` abstraction with a local filesystem implementation:
+
+```text
+<data>/originals/<owner>/<shard>/<id>.<ext>             untouched bytes
+<data>/derivatives/<owner>/<shard>/<id>.thumb.webp      ~400 px long edge
+<data>/derivatives/<owner>/<shard>/<id>.preview.webp    ~2048 px long edge
+<data>/staging/<id>.upload                              in-flight uploads
 ```
 
-- Each request is authenticated and **verifies ownership** before returning
-  anything.
-- Files are **streamed** (sendfile / range requests), never buffered wholesale
-  into application memory.
-- Because the URL is keyed by an immutable content hash internally, responses
-  use strong, long-lived caching (`Cache-Control: private, immutable` + ETag),
-  so browsers avoid re-fetching thumbnails without any invalidation problem.
+`<shard>` is the last two hex digits of the id (`N` format): the random tail of
+the UUIDv7, so files spread evenly over 256 folders per owner. With the current
+backlog (~30,000 images) a shard holds ~120 originals and ~240 derivatives; a
+folder reaches 1,000 files at ~128,000 images per owner. The shard function is
+the single place to change (plus a one-off move script) if a second level is
+ever needed.
 
-## Data Model (draft)
+`IImageStore` (`LocalImageStore`) stages uploads while computing SHA-256 and
+size and enforcing the byte limit, promotes the staged file into `originals/`
+(idempotent for worker retries), writes derivatives, and deletes all files of an
+image (derivatives first). Writes go to a temp file then atomic rename. Database and filesystem changes are
+ordered so that a crash leaves at most orphan files (never rows without files);
+an orphan sweep (`OrphanSweeper`) runs daily after the backup: it deletes files
+no image row owns, older than a one-hour grace period, and reports rows whose
+files are missing.
 
-- **Image** — `Id`, `OwnerUserId`, `Sha256`, `ContentType`, `Width`, `Height`,
-  `Bytes`, `CapturedAt?`, `UploadedAt`, `ReviewedAt?`.
-  - `UNIQUE(OwnerUserId, Sha256)` — per-user dedup.
-  - Index supporting default ordering by capture date within an owner.
-  - `ReviewedAt IS NULL` distinguishes pending-review images from reviewed ones.
-- **Tag** — `Id`, `OwnerUserId`, `Type` ∈ {Person, Place, Topic}, `Value`,
-  `NormalizedValue`.
-  - `UNIQUE(OwnerUserId, Type, NormalizedValue)` — one reusable tag per label.
-  - Prefix index on `NormalizedValue` (scoped by owner + type) for autocomplete.
-- **ImageTag** — `ImageId`, `TagId`; the many-to-many join.
-  - Indexed both directions (images-of-a-tag and tags-of-an-image).
+### 2.3 Upload And Processing
 
-Operations expressed on this model:
+1. `POST /api/images/uploads` — one file per request (the browser parallelises).
+   The body is the raw file (`application/octet-stream`, no multipart form) and
+   the original name travels percent-encoded (UTF-8) in `X-File-Name`; the name
+   is reduced to its last path segment, stripped of control characters, and
+   shortened to 255 characters keeping the extension. The body is streamed to
+   `staging/` while computing SHA-256; the 50 MB limit is enforced while
+   streaming (`413 image.too_large`; Kestrel's own body limit is lifted for this
+   endpoint). Magic bytes decide the format (JPEG/PNG/WebP only, else
+   `415 image.unsupported_format`). The request returns `202` with the image id;
+   the row is created in `Processing` with the next `queue_seq`.
+2. A persistent work item (`upload_jobs` table) is enqueued in the same
+   transaction. A `BackgroundService` worker claims items with
+   `FOR UPDATE SKIP LOCKED`, so processing survives restarts.
+3. The worker: reads metadata with **MetadataExtractor** (EXIF capture date),
+   decodes with **NetVips** (libvips; MIT) with a pixel-count limit, applies EXIF
+   orientation, writes thumbnail and preview WebP, moves the original into
+   `originals/`, and sets status `Pending` (or `Failed` with a reason).
+   - Capture date: `DateTimeOriginal`, else `DateTimeDigitized`, else `DateTime`;
+     the matching `OffsetTime*` tag gives the offset when present, otherwise the
+     wall-clock time is read as `Europe/Madrid`. Stored in UTC.
+   - Width and height are the displayed size (orientations 5–8 swap them).
+   - Derivatives: WebP quality 82, converted to sRGB, all metadata stripped (no
+     GPS in derivatives), never enlarged; the thumbnail is rendered from the
+     in-memory preview so the original is decoded once.
+   - Limits: 100 megapixels (header check before any pixel is decoded).
+   - Failures: an undecodable or over-limit file is `Failed` at once. Other
+     errors (I/O, disk) are retried with back-off 30 s, 2 min, 10 min, 30 min;
+     after the fifth attempt the image is `Failed`. The job row is deleted when
+     the image leaves `Processing`.
+   - Concurrency: `WorkerCount` loops (default 2), each claiming with one
+     `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED) RETURNING`. A claim
+     sets a 5-minute lease; a crashed worker's job is claimable again when the
+     lease ends, and a graceful shutdown hands the job back immediately. An
+     upload wakes idle workers; otherwise they poll every 10 s.
+   - Settings live in `Blackwing:Processing` (`ImageProcessingOptions`); every
+     value has a production default.
+4. Progress: `GET /api/images/status?id=…` (up to 200 ids; unknown or foreign
+   ids are omitted) returns status, failure reason, and size per image, and
+   `GET /api/images/summary` counts the caller's processing, pending, and failed
+   images (the "Ready to tag" panel).
+5. Duplicate flag is computed on read (`EXISTS` same owner + sha256, other id,
+   status Pending/Validated), so it stays correct when the other copy is
+   rejected or deleted.
 
-- **Autocomplete:** prefix query on `Tag.NormalizedValue` filtered by owner and
-  type.
-- **Tag migration (A→B):** within the owner, repoint `ImageTag` rows from A to B
-  (dropping rows that would duplicate), then delete the now-orphaned tag A. Done
-  in a transaction.
-- **Faceted browse:** filter images by joining `ImageTag`; combination semantics
-  finalized in the UX phase.
+Native dependency: `NetVips.Native.linux-x64` is bundled in the backend image;
+`NetVips.Native.win-x64` for local development.
 
-Every read and write is **scoped by `OwnerUserId`**.
+### 2.4 Queue, Reject, And Purge
 
-## Identity
+- Listing: `GET /api/images/queue?after=<queueSeq>&limit=` returns processing
+  and pending images in `queue_seq` order (keyset on `queue_seq`, page ≤100)
+  with `nextCursor`, `remaining` (processing + pending) and `failed` counts.
+  `GET /api/images/{id}` returns a pending or validated image with its tags and
+  duplicate flag; `GET /api/images/failed` lists failed images with the reason.
+- Validate: `POST /api/images/{id}/validate` with `{ tagIds }`; one transaction
+  replaces the links and sets `Validated`, `validated_at`. ≥1 tag
+  (`400 image.no_tags`); every tag must belong to the owner; only `Pending`
+  images (`409 image.not_pending`).
+- Reject: `POST …/reject` sets `Rejected` + `rejected_at`; `POST …/restore`
+  reverts to `Pending` (same `queue_seq`, so the image keeps its place) until
+  the purge runs (then `404`). Both are idempotent. `RejectedImagePurgeWorker`
+  runs every 10 s and deletes rejected rows older than 30 s (UI grace is 8 s)
+  with one `DELETE … RETURNING` (partial index `ix_images_rejected_at`), then
+  their files. Settings: `Blackwing:Queue` (`QueueOptions`).
+- Delete: `DELETE /api/images/{id}` removes a failed image (queue Discard) or a
+  validated one (viewer Delete); other states answer `409
+  image.not_discardable`. `DELETE /api/images/failed` discards every failed
+  image. Rows first, then files.
+- Replace tags of a validated image (viewer editing): `PUT
+  /api/images/{id}/tags` with `{ tagIds }` replaces the links in one
+  transaction and returns the image detail; ≥1 tag (`400 image.no_tags`), owned
+  tags only, `409 image.not_validated` for other states. Image detail tags carry
+  `imageCount`, `starCount` and `starredToday`.
+- Tags for the queue: `POST /api/tags` (`409 tag.name_taken`) and
+  `GET /api/tags/search` (name or word prefix on `normalized_name`, ranked by
+  whole-name match, stars, validated image count).
+- Launcher: `GET /api/launcher` (validated, pending, processing, failed,
+  possible duplicates, tag counts per category).
+- Tags view: `GET /api/tags?category=&q=&sort=name|stars` (whole category with
+  cover id, validated image count, star total, `starredToday`, initial; letter
+  counts A–Z + `#`; category counts). Rename `PATCH /api/tags/{id}`
+  (`409 tag.name_taken` carries `existingTagId`). Stars `PUT`/`DELETE
+  /api/tags/{id}/star` for today in `Europe/Madrid`, idempotent.
+- Tag delete: `GET /api/tags/{id}/deletion` previews stay/requeue counts (and up
+  to 8 requeue ids); `DELETE /api/tags/{id}` locks the tag (`FOR UPDATE`, so a
+  concurrent validation linking it waits), sets validated images whose only tag
+  is the deleted one back to `Pending` (new `queue_seq`, `validated_at` null),
+  then deletes the tag (cascade removes links and stars); one transaction,
+  returns `requeued`.
+- Merge: `POST /api/tags/{id}/merge` with `{ targetTagId }` locks both tags in id
+  order, checks the category (`400 tag.category_mismatch`, `400
+  tag.merge_into_itself`), inserts target links `ON CONFLICT DO NOTHING`, copies
+  star days `ON CONFLICT DO NOTHING`, deletes the source; one transaction.
 
-- A self-contained identity module modeled on Segaris: ASP.NET Identity, session
-  cookie, antiforgery on state-changing requests, login rate limiting, two roles
-  (User, Admin).
-- Kept isolated so it could later be replaced by a shared Armali SSO without
-  touching gallery code.
-- Admin capabilities are limited to **account management** (create user, reset
-  password); admins never gain access to other users' content.
+### 2.5 Gallery Queries
 
-## Deployment
+`GalleryService` sends hand-written SQL over the DbContext connection (raw
+ADO.NET); every statement is scoped to the owner and `Validated` images. The
+filter is the `tag` query parameter repeated (at most 20); tag ids that do not
+exist or belong to someone else are ignored, and the summary returns the tags
+that were resolved so the browser can drop the others from the address.
 
-- Docker Compose stack: **backend**, **frontend** (Caddy), **Postgres**, and a
-  persistent volume mounted at the image storage root.
-- The database and the image volume are the two stateful assets; both need a
-  backup strategy (details deferred to operations planning).
-- Added to the monorepo CI (build/validate) next to the Segaris workflows.
+- AND filter over N tags: `id IN (SELECT image_id FROM image_tags WHERE
+  owner_id = @owner AND tag_id = ANY(@tags) GROUP BY image_id HAVING count(*) =
+  @n)`.
+- Page: `GET /api/images/gallery?tag=…&sort=newest|oldest&cursor=&limit=`
+  (default 120, max 200). Keyset on `(effective_at, id)` with a row-value
+  comparison; the cursor is opaque (base64url of the UTC ticks and id; a bad one
+  answers `400 gallery.invalid_cursor`). Items carry id, size, effective date
+  and their `Europe/Madrid` month (`yyyy-MM`).
+- Summary: `GET /api/images/gallery/summary?tag=…` returns the total, the month
+  groups `(year, month, count)` newest first (months taken `AT TIME ZONE
+  'Europe/Madrid'`), and the resolved filter tags, so headers show totals before
+  every page loads.
+- Facets (filter autocomplete): `GET /api/images/gallery/facets?tag=…&category=
+  &q=&limit=` (default 8, max 50) returns tags of the category on images that
+  match the filter (selected tags excluded), matching the start of the name or
+  of a word, with the co-occurrence count as `imageCount` and the star total;
+  ranked by name-start match, stars, count, then name.
+- Viewer position: `GET /api/images/{id}/position?tag=…&sort=` returns in one
+  statement the total, the 1-based rank (`count(*)` before it in sort order),
+  and previous/next ids. An image that no longer matches the filter (after a
+  tag edit) answers `inFilter: false`, no rank, and the neighbours by sort
+  position among the matching images; `404` if the image is not a validated
+  image of the caller.
+- Performance: measured with a seeded 50k-image collection, see
+  `operations/gallery-performance.md`.
 
-## Performance Principles
+### 2.6 Image Delivery
 
-- Never load the whole corpus, or all files, into memory.
-- Precompute thumbnails and previews at upload time; never resize on read.
-- Paginate galleries with **keyset pagination** (stable under insertion).
-- Stream files and lean on HTTP caching for derivatives.
-- Keep hot query paths (gallery, autocomplete) backed by appropriate indexes.
+- `GET /api/images/{id}/thumb`, `/preview`, `/original` (attachment with the
+  original file name, RFC 5987 encoded).
+- Owner-only authorization; only `Pending` and `Validated` images are served
+  (others answer `404`). `ETag` from the image id + variant; derivatives
+  `Cache-Control: private, max-age=31536000, immutable`; originals
+  `private, no-cache` (revalidated through the ETag, so a deleted image is not
+  served from cache) and support HTTP range requests. Files are streamed
+  (`PhysicalFile`), never buffered.
+- The session cookie is re-issued on every request (the security stamp is
+  validated each time), and a re-issued cookie forces `Cache-Control: no-store`.
+  Delivery endpoints carry `SkipSessionRenewalMetadata`: the session is still
+  validated but the cookie is not renewed there, so their caching headers hold.
 
-## Deferred / To Finalize
+## 3. Frontend
 
-- Exact multi-tag filter semantics (AND across types vs OR within a type).
-- Accepted upload formats, maximum file size, and re-encoding policy.
-- Image-processing library selection (and its licensing).
-- Whether derivative generation is synchronous or queued for large bulk uploads.
-- Backup and retention strategy for the Postgres DB and the image volume.
-- Whether a SQLite second provider is worth carrying.
+- React 19, TypeScript, Vite, React Router (URL owns filters, sort, viewer
+  position), TanStack Query (server state, infinite queries for the gallery),
+  React Hook Form + Zod (login, account and tag dialogs), i18next (English,
+  `blackwing` namespaces per feature), lucide-react icons.
+- Visual foundation: **Project Armali** design system, re-implemented as typed
+  components exactly as Segaris did (tokens, Nunito/League Spartan fonts,
+  Button, IconButton, Input, Badge, Avatar, Tabs, Toast, Spinner, Dialog via
+  portal). Blackwing-specific components: `TagChipInput` (chips + autocomplete +
+  create), `TagChip` (with star toggle), `ThumbnailGrid` (virtualised by month
+  groups), `Viewer`, `UploadDropzone`.
+- **Upload manager**: a framework-free store (`UploadManager`, read with
+  `useSyncExternalStore`) provided around the signed-in shell owns the file
+  list, concurrency (3 parallel uploads with `XMLHttpRequest` progress), retry,
+  and ETA (measured throughput), so progress survives navigation and feeds the
+  top-bar indicator. It refuses unsupported or oversized files before sending,
+  keeps at most 200 files still to send, and polls `/api/images/status` every
+  2 s until accepted files leave `Processing`. `beforeunload` warns while files
+  remain to be sent.
+- Queue session state (pinned tags, last added tag, recently used tags,
+  previous tag set, tag drafts of skipped images, done count) lives in a
+  reducer persisted to `sessionStorage`. The page keeps the loaded queue as a
+  growing list (decided images stay with ✓/✕ marks in the strip), loads the
+  next page near the end, polls for arrivals at the end, and polls placeholders
+  until they are ready. Tags reach the server only on validation.
+- Gallery: the address owns the state (`/gallery?tag=…&tag=…&sort=oldest&image=…`,
+  defaults left out). Pages come from an infinite query; `ThumbnailGrid` groups
+  the loaded items by month (`content-visibility: auto` per group), keeps a
+  roving tab stop moved with the arrow keys, and loads the next page from an
+  `IntersectionObserver` sentinel 1,200 px ahead. Filter inputs reuse
+  `TagChipInput` with facet suggestions and no inline creation. Tag cards on the
+  Tags view are stretched links to the gallery filtered by their tag.
+- Viewer: an overlay over the gallery opened by `?image=` (a history entry, so
+  Back closes it; previous/next replace the entry). It reads the image detail
+  and its position, preloads the neighbours' previews, and handles ←/→, Esc, E,
+  D, S. Tag edits are staged in `ViewerTagEditor` and sent with one `PUT`; an
+  image that no longer matches stays open with a notice. After a delete the
+  viewer moves to the next image (or the previous one, or closes).
+- Keyboard shortcuts via a small scoped hotkey hook; shortcuts are disabled
+  while typing in inputs except the documented ones.
+- Tooling: ESLint (+ jsx-a11y), Prettier, Vitest + Testing Library, Playwright
+  + axe-core. pnpm with pinned Node 24 engine.
+
+## 4. Deployment And Operations
+
+- Two images: backend (ASP.NET runtime + libvips native, non-root user) and
+  frontend (static SPA served by Caddy with `/api` proxied to the backend via
+  `handle` blocks).
+- Docker Compose project `blackwing`, independent of Segaris, with its own
+  PostgreSQL 17 container and network. Host persistence under
+  `/data/volumes/blackwing/` (configurable via `BLACKWING_DATA_PATH`):
+
+  ```text
+  /data/volumes/blackwing/
+  |-- postgres/
+  |-- images/            originals/, derivatives/, staging/
+  |-- backups/           db/ (pg_dump) and originals/ (incremental mirror)
+  `-- dataprotection-keys/
+  ```
+
+- **Backups** follow the Segaris model: the backend's `MaintenanceWorker`
+  runs daily (03:30 `Europe/Madrid`) and `BackupService` mirrors `originals/`
+  incrementally into `backups/originals/` (originals are immutable, so only new
+  files are copied and deleted ones are removed), writes
+  `backups/db/blackwing.dump` (`pg_dump` custom format, PostgreSQL 17 client in
+  the backend image, replaced atomically), copies originals that arrived during
+  the dump, and records `backups/backup.json`. A PostgreSQL advisory lock keeps
+  one backup at a time. The external household backup service copies
+  `backups/` off-server. Derivatives are not backed up.
+- **Maintenance commands**: `dotnet Blackwing.Api.dll maintenance backup |
+  sweep-orphans [--dry-run] | regenerate-derivatives [--all] [--parallelism N]`
+  build the host without starting it (no migrations, no hosted services) and
+  run inside the backend container. `scripts/restore.sh` restores a backup
+  (`pg_restore`, originals mirror) and then regenerates derivatives and sweeps
+  orphans. Runbook: `operations/backup-and-restore.md`.
+- **Ingress security**: Caddy adds a strict Content-Security-Policy,
+  `nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: same-origin`. The
+  backend takes the client address from Caddy's `X-Forwarded-For` (last hop
+  only), so the sign-in rate limit is per browser, not per proxy. Review:
+  `operations/security-review.md`.
+- CI (GitHub Actions at the platform root `.github/workflows/`):
+  `blackwing-validation.yml` (backend build/test, frontend lint/typecheck/test/
+  build, Compose smoke test, path-filtered to `Blackwing/**`) and
+  `blackwing-publish-images.yml` (push `blackwing-backend` and
+  `blackwing-frontend` tagged with the commit SHA). Runbooks:
+  `docs/operations/`.

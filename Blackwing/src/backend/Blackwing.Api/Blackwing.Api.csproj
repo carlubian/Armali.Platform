@@ -1,13 +1,34 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
   <ItemGroup>
-    <ProjectReference Include="../Blackwing.Persistence/Blackwing.Persistence.csproj" />
-    <ProjectReference Include="../Blackwing.Shared/Blackwing.Shared.csproj" />
+    <ProjectReference Include="..\Blackwing.Persistence\Blackwing.Persistence.csproj" />
   </ItemGroup>
+
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
-    <PackageReference Include="Magick.NET-Q8-AnyCPU" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="MetadataExtractor" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.OpenApi" />
+    <PackageReference Include="NetVips" />
+    <!-- libvips binaries: Linux for the container image, Windows for local development. -->
+    <PackageReference Include="NetVips.Native.linux-x64" />
+    <PackageReference Include="NetVips.Native.win-x64" />
+    <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="Serilog.AspNetCore" />
   </ItemGroup>
+
   <ItemGroup>
-    <InternalsVisibleTo Include="Blackwing.Api.Tests" />
+    <InternalsVisibleTo Include="Blackwing.UnitTests" />
+    <InternalsVisibleTo Include="Blackwing.IntegrationTests" />
   </ItemGroup>
+
 </Project>

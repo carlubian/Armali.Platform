@@ -1,2 +1,7 @@
-corepack pnpm --dir "$PSScriptRoot/../src/frontend" build
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+
+corepack pnpm -C "$root/src/frontend" run build

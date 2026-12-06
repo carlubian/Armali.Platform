@@ -1,0 +1,19 @@
+# Docker Desktop on Windows cannot use the production Linux bind mounts with the
+# ownership the non-root backend expects. Use Docker-managed volumes locally.
+
+services:
+  postgres:
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  backend:
+    volumes:
+      - images-data:/data/images
+      - backups-data:/data/backups
+      - dataprotection-keys-data:/data/dataprotection-keys
+
+volumes:
+  postgres-data:
+  images-data:
+  backups-data:
+  dataprotection-keys-data:

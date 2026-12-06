@@ -1,0 +1,32 @@
+export const profile = {
+  eyebrow: 'Account',
+  title: 'My profile',
+  description: 'Your account details and password.',
+  details: {
+    title: 'Account',
+    displayName: 'Display name',
+    username: 'Username',
+    role: 'Role',
+    hint: 'Your username and display name are managed by an administrator.',
+  },
+  roles: {
+    Admin: 'Administrator',
+    User: 'User',
+  },
+  password: {
+    title: 'Change password',
+    subtitle: "Use at least 12 characters. You'll stay signed in on this device.",
+    current: 'Current password',
+    new: 'New password',
+    confirm: 'Confirm new password',
+    currentRequired: 'Enter your current password.',
+    currentIncorrect: 'The current password is incorrect.',
+    newTooShort: 'The new password must contain at least 12 characters.',
+    newRejected: 'Choose a different new password.',
+    mismatch: 'The passwords do not match.',
+    submit: 'Change password',
+    submitting: 'Changing password…',
+    error: 'Your password could not be changed. Please try again.',
+    success: 'Password changed. Your other sessions have been signed out.',
+  },
+} as const

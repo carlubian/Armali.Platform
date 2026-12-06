@@ -1,174 +1,196 @@
-# Blackwing — Roadmap de implementación
+# Blackwing Roadmap
 
-## Propósito y estado
+Phased plan for v1 plus the decision log. Requirements: `REQUIREMENTS.md`.
+Technical design: `ARCHITECTURE.md`. Each phase ends with green CI, updated docs,
+and something demonstrable end to end.
 
-Este documento convierte los requisitos funcionales de `REQUIREMENTS.md` y la
-arquitectura de `ARCHITECTURE.md` en una secuencia de implementación. Se ha
-cerrado la fase 0; cada fase posterior tiene una salida verificable y es
-prerrequisito de la siguiente, salvo cuando se indique lo contrario.
+Current phase: **Phase 6 – Operations And Acceptance** (implemented; waiting
+for the production deployment and the restore rehearsal listed in
+`ACCEPTANCE.md`). Phases 0 –
+Foundation, 1 – Domain, Persistence, And Storage, 2 – Upload, Processing, And
+Delivery, 3 – Processing Queue, 4 – Tags And Stars, and 5 – Gallery And Viewer
+are complete.
 
-Blackwing es una aplicación web independiente de Segaris y Belfalas dentro del
-monorepo Armali.Platform. Reutiliza sus patrones, no sus instancias ni sus datos.
+## Phases
 
-## Fase 0 — Decisiones fijadas
+### Phase 0 – Foundation (done)
 
-| Área | Decisión |
-| --- | --- |
-| Filtros por tags | Los tags seleccionados se combinan siempre con **AND**, sin importar su tipo. Una imagen debe contener todos los tags seleccionados. |
-| Formatos v1 | Se aceptan JPEG, PNG y WebP. HEIC/HEIF se evaluará cuando haya una necesidad real; no modifica el modelo ni las APIs. |
-| Tamaño y derivados | Límite de 100 MB por archivo. Se conserva el original sin modificar; preview y thumbnail se generan en WebP y con la orientación EXIF aplicada. |
-| Cargas masivas | Se procesan mediante una cola persistente y un worker. La interfaz no espera a generar derivados y muestra progreso y errores por archivo. |
-| Backups | No son responsabilidad de Blackwing v1. PostgreSQL y el almacenamiento de imágenes son volúmenes Docker persistentes que una aplicación futura respaldará por separado. |
+- Scaffold `Blackwing/` mirroring Segaris: `global.json`, build props, central
+  packages, `Blackwing.slnx`, `Blackwing.Api`, `Blackwing.Persistence`, test
+  projects, frontend workspace, scripts.
+- PostgreSQL via EF Core, auto-applied migrations, health checks, Serilog,
+  ProblemDetails, OpenAPI.
+- Identity cookie auth, antiforgery, seeded admin, login/logout, change own
+  password; admin account management (list, create, rename, reset password,
+  delete with self/last-admin guards).
+- Frontend shell: Armali tokens and base components, i18n, router, login page,
+  top bar (profile, sign out, admin link), launcher with placeholder tiles,
+  accounts page, error/404 states.
+- Dockerfiles, Compose (local + production), Caddy config, smoke test.
+- Replace the leftover `blackwing-*.yml` workflows with new validation and
+  publication workflows.
 
-Decisiones aplazadas que no bloquean el inicio: librería concreta de tratamiento
-de imágenes (debe tener licencia compatible) y un posible proveedor SQLite
-adicional. PostgreSQL es el único proveedor de v1.
+**Done when:** an admin can log in, create a user, and that user can log in and
+see the empty launcher, locally and in Compose; CI is green.
 
-## Fase 1 — Base del producto y desarrollo local
+### Phase 1 – Domain, Persistence, And Storage (done)
 
-**Objetivo:** disponer de una aplicación vacía, ejecutable y validada de extremo
-a extremo.
+- Entities `Image`, `Tag`, `ImageTag`, `TagStar`, `UploadJob`; migration with
+  the indexes from the architecture document.
+- Tag name normalization and uniqueness; per-owner scoping helpers.
+- `IImageStore` local implementation (atomic writes, sharded paths).
+- Integration-test fixture with Testcontainers PostgreSQL and a temp storage
+  root.
 
-- Crear la solución ASP.NET por capas: API, Persistence y Shared.
-- Crear el cliente React 19 + Vite con React Router, TanStack Query, React Hook
-  Form, Zod e i18next.
-- Integrar los tokens y fundamentos del sistema de diseño Armali para escritorio.
-- Definir configuración tipada, gestión de secretos y endpoints de salud.
-- Añadir Docker Compose: API, frontend servido por Caddy, PostgreSQL y volumen
-  persistente de imágenes.
-- Incorporar build, lint y pruebas al CI del monorepo.
+**Done when:** persistence and storage are covered by tests; no UI change.
 
-**Salida verificable:** el stack arranca con un único comando, expone health
-checks y CI construye y prueba frontend y backend.
+### Phase 2 – Upload, Processing, And Delivery (done)
 
-## Fase 2 — Identidad, roles y perímetro de privacidad
+- Streaming upload endpoint with size/format validation and SHA-256.
+- Persistent work queue + worker: EXIF capture date (MetadataExtractor),
+  NetVips derivatives with orientation, Pending/Failed transitions, restart
+  recovery.
+- Delivery endpoints for thumb/preview/original (owner-only, ETag, caching,
+  range).
+- Frontend: Upload page with dropzone, upload manager context (concurrency,
+  progress, retry, ETA), global top-bar indicator, "Ready to tag" panel.
+- Upload and processing status endpoints; launcher Upload tile enabled; the
+  "Start tagging" action stays disabled until the queue lands in Phase 3.
 
-**Objetivo:** establecer autenticación local y garantizar que el contenido nunca
-sale del ámbito de su propietario.
+**Done when:** a 200-file batch uploads and processes; failures are visible and
+retryable; derivatives display correctly for rotated photos.
 
-- Implementar un módulo de identidad aislado basado en ASP.NET Identity.
-- Añadir inicio/cierre de sesión por cookie, antiforgery y rate limiting de login.
-- Modelar los roles `User` y `Admin`.
-- Crear operaciones de administración: alta de cuentas y restablecimiento de
-  contraseña. No incluir ninguna consulta de contenido de otros usuarios.
-- Establecer la convención de propietario en entidades, repositorios y endpoints:
-  toda consulta y mutación de contenido recibe el usuario autenticado como scope.
-- Añadir pruebas de autorización y aislamiento entre dos usuarios.
+### Phase 3 – Processing Queue (done)
 
-**Salida verificable:** un usuario y un administrador no pueden leer, adivinar
-ni manipular imágenes o tags de otra cuenta; el administrador sólo administra
-cuentas.
+- APIs: queue listing (arrival order, cursor), image detail with duplicate info,
+  set tags, validate, reject, restore, discard failed; purge job.
+- Tag essentials needed by the queue: create tag, prefix search with ranking.
+- Frontend: Queue screen with strip, three `TagChipInput`s, inline creation,
+  pinned tag, copy from previous, skip, validate/reject with undo toast,
+  blocked-validation state, duplicate Compare view, full keyboard map.
+- Launcher queue badge and tile counts.
 
-## Fase 3 — Dominio, persistencia y almacenamiento privado
+**Done when:** a user can tag and validate a full batch using only the keyboard,
+and rejected images disappear permanently after the grace period.
 
-**Objetivo:** fijar el modelo de galería y un almacenamiento de archivos seguro,
-escalable y desacoplado del dominio.
+### Phase 4 – Tags And Stars (done)
 
-- Crear migraciones PostgreSQL para `Image`, `Tag` e `ImageTag`.
-- Añadir las restricciones e índices definidos en arquitectura: unicidad por
-  `(OwnerUserId, Sha256)`, unicidad de tag normalizado por usuario y tipo,
-  índices para autocompletado, relaciones y ordenación.
-- Representar la revisión mediante `ReviewedAt`; distinguir pendiente de
-  revisado sin tags.
-- Implementar el puerto de almacenamiento de imágenes y su adaptador local con
-  rutas direccionadas por SHA-256 y separadas por usuario.
-- Preparar operaciones transaccionales para asociaciones de tags, borrado de
-  imágenes y fusión de tags.
+- APIs: list per category (search, A–Z / most starred, letter counts, covers),
+  rename, merge, delete with requeue preview and execution, star toggle for
+  today.
+- Frontend: Tags view (category tabs, search, sort, letter bar, cards, menu),
+  New tag, Rename / Merge / Delete dialogs (with the requeue preview), star
+  toggles; launcher People/Places/Topics tiles.
 
-**Salida verificable:** las migraciones crean el esquema completo y las pruebas
-demuestran deduplicación por usuario, normalización de tags y aislamiento de
-propietario.
+**Done when:** deleting a tag requeues exactly the images left without tags and
+merging preserves all links and star days.
 
-## Fase 4 — Ingesta asíncrona y derivados
+### Phase 5 – Gallery And Viewer (done)
 
-**Objetivo:** importar imágenes individuales o masivas sin bloquear la
-aplicación ni cargar archivos completos en memoria.
+- APIs: AND-filtered keyset gallery, month group counts, facets, position and
+  neighbours, replace image tags, delete validated image.
+- Frontend: Gallery (URL-backed filters, facet autocomplete, sort, month
+  groups, infinite scroll, keyboard focus); tag cards become links to the
+  gallery filtered by their tag, Viewer (navigation in filter,
+  preload, tag chips with filter/Ctrl+click/star, download, delete), Viewer tag
+  editing with staged changes.
 
-- Definir y crear tablas/estados de trabajos de carga persistentes.
-- Implementar endpoint y UI de carga múltiple con validación de JPEG, PNG y
-  WebP, límite de 100 MB y resultados por archivo.
-- Guardar temporalmente de forma segura, calcular SHA-256 mediante streaming y
-  detectar duplicados dentro del usuario.
-- Implementar un worker recuperable que extraiga dimensiones, fecha y
-  orientación EXIF, almacene el original y genere preview y thumbnail WebP.
-- Registrar progreso, fallo y mensaje de diagnóstico por elemento; permitir
-  reintentos seguros de fallos recuperables.
-- Elegir en esta fase la librería de imagen después de verificar licencia,
-  compatibilidad de formatos y uso de memoria.
+**Done when:** filtering by several tags on a 50k-image seeded collection meets
+the performance target and every viewer shortcut works.
 
-**Salida verificable:** una importación grande devuelve control de inmediato,
-los archivos procesados aparecen pendientes de revisión y los fallos no dañan
-ni bloquean el resto del lote.
+### Phase 6 – Operations And Acceptance
 
-## Fase 5 — Revisión, tags y mantenimiento de la colección
+- Backup job (pg_dump + incremental originals mirror), restore runbook,
+  derivative regeneration command, orphan-file sweep.
+- Account deletion stays blocked while the account owns images or tags
+  (transfer to another account is deferred past v1).
+- Security review (ownership on every endpoint, upload hardening), performance
+  check with seeded data, accessibility pass (axe), full-flow Playwright test
+  (upload → queue → gallery → viewer → tag delete → requeue).
+- Operations docs under `docs/operations/`; acceptance record mapping each
+  requirement to its test or manual check.
 
-**Objetivo:** permitir que cada usuario organice su propia galería.
+**Done when:** acceptance record is complete and the production Compose stack is
+deployed on the household server.
 
-- Construir la pantalla de revisión de imágenes pendientes, de una en una.
-- Añadir tags de tipo `Person`, `Place` y `Topic`, con autocompletado por
-  propietario y tipo; crear un tag cuando no exista.
-- Permitir marcar explícitamente una imagen como revisada, con o sin tags.
-- Crear edición de tags para imágenes existentes.
-- Implementar borrado de imagen, asociaciones y derivados; eliminar sólo tags
-  huérfanos del propio usuario.
-- Implementar migración A→B de tags como transacción, evitando asociaciones
-  duplicadas y eliminando A al finalizar.
+**Status:** implemented and recorded in `ACCEPTANCE.md`; the deployment, the
+first backup on the server, and the `restore.sh` rehearsal remain.
 
-**Salida verificable:** un usuario puede completar todo el ciclo de revisión,
-editar y borrar sus imágenes, y fusionar tags sin afectar contenido ajeno.
+## Decision Log
 
-## Fase 6 — Galería, filtros y entrega autorizada
-
-**Objetivo:** navegar una colección grande de forma rápida y privada.
-
-- Crear la galería paginada de thumbnails con orden de fecha de captura y
-  fallback a fecha de carga.
-- Implementar keyset pagination estable, sin cargar toda la colección.
-- Exponer selector/autocompletado de tags y aplicar la semántica cerrada de AND
-  para todos los tags seleccionados.
-- Añadir vista específica de imágenes pendientes de revisión.
-- Crear vista de detalle con preview y acción explícita para obtener el original.
-- Implementar endpoints autenticados de thumbnail, preview y original, que
-  comprueben propiedad antes de hacer streaming y soporten rangos HTTP.
-- Añadir ETag y `Cache-Control: private, immutable` a derivados inmutables.
-
-**Salida verificable:** una galería de decenas de miles de imágenes mantiene
-respuesta ágil, y ninguna imagen se sirve por una ruta estática o sin comprobar
-autorización.
-
-## Fase 7 — Calidad, operación y lanzamiento interno
-
-**Objetivo:** dejar la aplicación lista para un uso interno mantenible.
-
-- Completar pruebas unitarias, de integración, autorización y flujos E2E.
-- Ejecutar pruebas de carga de importación, galería y autocompletado sobre un
-  corpus representativo.
-- Revisar seguridad: validación de archivos, límites, antiforgery, cabeceras,
-  trazabilidad y ausencia de información privada en logs.
-- Añadir observabilidad, métricas de cola y documentación de despliegue,
-  diagnóstico y operación de volúmenes.
-- Documentar explícitamente los volúmenes que la solución externa de backup debe
-  proteger, así como un procedimiento de restauración para cuando exista.
-- Preparar despliegue interno reproducible mediante Compose y CI.
-
-**Salida verificable:** la aplicación se despliega desde CI, los flujos críticos
-están cubiertos por pruebas y los operadores conocen los datos persistentes que
-debe incluir la solución externa de backup.
-
-**Estado:** completada. Cobertura E2E de flujos completos vía integración HTTP
-(`GalleryLifecycleTests`), observabilidad escalada (correlación `X-Trace-ID`,
-`traceId` en `ProblemDetails`, métricas de la cola de ingesta y snapshot
-admin-only `GET /api/ops/ingestion`), revisión de seguridad y runbooks de
-operación bajo `docs/operations/`. El detalle y el mapa de aceptación están en
-[`FASE7_ACEPTACION.md`](FASE7_ACEPTACION.md). Las decisiones de alcance: E2E HTTP
-(sin navegador), pruebas de carga documentadas como metodología y objetivos, y
-observabilidad sin Seq ni diagnóstico de frontend.
-
-## Estado del roadmap
-
-Las siete fases están completadas. Blackwing v1 queda listo para uso interno
-mantenible: identidad y aislamiento por propietario, dominio y almacenamiento
-privado, ingesta asíncrona con derivados, revisión y mantenimiento de la
-colección, galería con filtros y entrega autorizada, y la capa de calidad y
-operación de la fase 7. El trabajo futuro (HEIC/HEIF, un segundo proveedor
-SQLite, o una solución de backup propia) queda fuera de v1 y no está planificado.
+| Status | Decision | Resolution |
+| --- | --- | --- |
+| Resolved | Users and privacy | Multiple users, fully isolated collections (admins cannot see others' images); admin-created accounts, no self-registration. |
+| Resolved | Tag categories | Fixed: People, Places, Topics. |
+| Resolved | Duplicates | Exact SHA-256 match within the owner's pending + validated images; flagged in the queue, never blocked. Near-duplicates out of scope. |
+| Resolved | Upload limits and formats | JPEG, PNG, WebP; 50 MB per file; 200 files per batch. No HEIC in v1. |
+| Resolved | Deleting validated images | Allowed from the viewer with confirmation; permanent. |
+| Resolved | Download | Single original only. Bulk ZIP deferred. |
+| Resolved | Tag cover | Automatic: most recent validated image of the tag. Manual choice deferred. |
+| Resolved | Capture date | From EXIF; not editable in v1. |
+| Resolved | UI language | English with i18next ready for more languages. |
+| Resolved | Backups | pg_dump + incremental mirror of originals in `backups/`, copied off-server by the household backup service; derivatives regenerated. |
+| Resolved | Stack | Segaris stack: .NET 10, ASP.NET Core Minimal APIs, EF Core, PostgreSQL only, Identity cookies; React 19 + Vite + TanStack Query + Armali design system. |
+| Resolved | Image processing library | NetVips (libvips, MIT) for decoding/derivatives; MetadataExtractor for EXIF. |
+| Resolved | Queue order | Arrival order (FIFO). Gallery order uses the effective (capture or upload) date. |
+| Resolved | Reject grace | 8 s undo in the UI; server purge after 30 s. |
+| Resolved | Account rename (Phase 0) | Admins edit the display name only; the user name is fixed. New accounts derive the display name from the user name. |
+| Resolved | Account roles (Phase 0) | Role chosen at creation and editable later; nobody changes their own role and at least one admin always remains (also enforced on delete). |
+| Resolved | Ports (Phase 0) | Compose 5526, backend dev 5104, Vite 5174, dev PostgreSQL 5433, smoke test 15526; container UID/GID 5526. |
+| Resolved | Image publication (Phase 0) | Same Azure Container Registry and variables as Segaris; repositories `blackwing-backend` and `blackwing-frontend`; GitHub environment `blackwing-production-images`. |
+| Resolved | Containers (Phase 0) | Two images: the frontend image is Caddy, serves the SPA and proxies `/api` to the backend (no separate ingress image). |
+| Resolved | Identity keys and naming (Phase 0) | `int` user ids; PostgreSQL snake_case names via EFCore.NamingConventions; Identity tables `users`, `roles`, `user_roles`, etc. |
+| Resolved | API routes (Phase 0) | Session at `/api/session` (+ `/antiforgery`, `/password`); account management at `/api/accounts`, admin-only. |
+| Resolved | Profile and avatars (Phase 0) | Profile page shows account details and the change-password form; avatars are initials only. |
+| Resolved | Launcher placeholders (Phase 0) | Tiles show a "Coming soon" badge and are not interactive until their phase lands. |
+| Resolved | Observability scope (Phase 0) | Console Serilog only: no Seq and no frontend diagnostics endpoint. |
+| Resolved | Image ids and storage sharding (Phase 1) | UUIDv7 generated by the application; files sharded by the last two hex digits of the id (random tail) into 256 folders per owner, staying under 1,000 files per folder up to ~128k images per owner. |
+| Resolved | Account deletion with content (Phase 1) | Owner foreign keys are RESTRICT; deleting an account that owns images or tags returns `409 account.has_content`. |
+| Resolved | Tag name whitespace (Phase 1) | Trimmed and internal whitespace runs collapsed to one space before validation and normalization. |
+| Resolved | Same-owner links (Phase 1) | `image_tags` carries `owner_id` in composite foreign keys to images and tags, so cross-collection links are impossible at the database level. |
+| Resolved | Queue order source (Phase 1) | Global PostgreSQL sequence `image_queue_seq` as the column default; requeue assigns `nextval` again. |
+| Resolved | Upload job shape (Phase 1) | One job per image (unique), `attempts`, `available_at` (back-off), `locked_until` (lease for crash recovery), `last_error`. |
+| Resolved | Upload wire format (Phase 2) | Raw file body (`application/octet-stream`) with the name percent-encoded in `X-File-Name`; no multipart parsing. `202` with the image id; `413 image.too_large`; `415 image.unsupported_format`. |
+| Resolved | Batch limit (Phase 2) | Enforced by the browser (the server has no batch concept): at most 200 files still to send; extra files are reported and not added. |
+| Resolved | Processing visibility (Phase 2) | Each upload row polls `GET /api/images/status` (≤200 ids) until its image is `Pending` (row shows the real thumbnail) or `Failed` (row shows the reason). `GET /api/images/summary` feeds "Ready to tag". Discarding failed images arrives with the queue (Phase 3). |
+| Resolved | EXIF capture time zone (Phase 2) | Use the matching `OffsetTime*` tag when present; otherwise read the EXIF wall-clock time as `Europe/Madrid`. |
+| Resolved | Processing retries (Phase 2) | Undecodable or over-limit files fail at once. Transient errors retry after 30 s, 2 min, 10 min, 30 min; the fifth failed attempt marks the image `Failed`. 5-minute lease for crash recovery. |
+| Resolved | Pixel limit (Phase 2) | 100 megapixels, checked from the header before decoding. |
+| Resolved | Derivatives (Phase 2) | WebP q82, sRGB, metadata stripped, never enlarged; thumbnail 400 px and preview 2048 px on the long edge; width/height stored as displayed (orientation applied). |
+| Resolved | Delivery caching (Phase 2) | Derivatives `private, max-age=31536000, immutable`; originals `private, no-cache` with range support. Delivery endpoints validate the session without re-issuing its cookie (a re-issued cookie would force `no-store`). |
+| Resolved | Saving queue tags (Phase 3) | Tags reach the server only when validating: `POST /api/images/{id}/validate` carries the tag ids and replaces the links in one transaction. Tags chosen on a skipped image stay as a draft in `sessionStorage`. |
+| Resolved | Inline tag creation (Phase 3) | "Create “x” in <Category>" calls `POST /api/tags` at once, so the tag is suggested immediately; rejecting the image leaves an empty tag ("No images yet"). A `409 tag.name_taken` race reuses the existing tag. |
+| Resolved | Failed images in the queue (Phase 3) | Kept out of the strip and navigation; a notice lists them with their reason, with Discard per image (`DELETE /api/images/{id}`, failed only) and Discard all (`DELETE /api/images/failed`). |
+| Resolved | Copy from previous (Phase 3) | Session only: the tag set of the last image validated in this browser tab; disabled until the first validation. |
+| Resolved | Queue API shape (Phase 3) | `GET /api/images/queue?after=<queueSeq>&limit=` (processing + pending, arrival order, with `remaining` and `failed` counts); `GET /api/images/{id}` (pending/validated detail with tags and duplicate); `reject` and `restore` are idempotent; decisions on the wrong status answer `409 image.not_pending`; validation without tags `400 image.no_tags`. |
+| Resolved | Duplicate choice (Phase 3) | When several copies exist, the flag points at a validated copy first, else the earliest pending one. The launcher counts pending images that have such a copy. |
+| Resolved | Tag search (Phase 3) | `GET /api/tags/search?category=&q=&limit=` matches the start of the normalized name or of any word in it ("lu" finds "Ana Lucía"); whole-name matches first, then stars, then validated image count. Recently used tags of the session are merged in by the browser and rank first. |
+| Resolved | Reject purge (Phase 3) | Background worker every 10 s deletes rejected images older than 30 s (`Blackwing:Queue`) with one `DELETE … RETURNING` statement (an image restored meanwhile is never selected), then removes their files; partial index `ix_images_rejected_at`. |
+| Resolved | Pinned tags and progress (Phase 3) | Alt+P toggles the pin of the last tag added (several tags can be pinned); pinned tags are added to every image without a draft. "N of M done" counts this tab's decisions against decisions plus the server's remaining queue. |
+| Resolved | Launcher counts (Phase 3) | `GET /api/launcher` returns validated, pending, processing, failed, possible-duplicate, and per-category tag counts. The queue tile opens the queue; Gallery and tag tiles show counts but stay "Coming soon" until their phase. |
+| Resolved | Tags view API (Phase 4) | `GET /api/tags?category=&q=&sort=` (`name` or `stars`) returns the whole category (no paging at the 2,000-tag target) with cover, validated image count, star total and `starredToday`, the 27 letter counts (A–Z then `#`), and the three category counts. Covers load lazily in the browser. |
+| Resolved | Initials (Phase 4) | Taken from the normalized name, so accents and Ñ join their base letter (Á→A, Ñ→N); names not starting with a–z go to a `#` section after Z. |
+| Resolved | Most starred layout (Phase 4) | One flat grid ranked by stars, then validated images, then name; the letter bar and sections show only in A–Z. |
+| Resolved | Tag cards before the gallery (Phase 4) | Cards are not links until Phase 5 adds the filtered gallery. Since Phase 5 the card name is a stretched link to `/gallery?tag=<id>`; the star and the menu stay separate controls. |
+| Resolved | Rename conflict (Phase 4) | `PATCH /api/tags/{id}`; another tag's name answers `409 tag.name_taken` with `existingTagId`/`existingTagName`, and the dialog offers "Merge into … instead". A new spelling of the same name is allowed. |
+| Resolved | Merge and delete (Phase 4) | `POST /api/tags/{id}/merge` (`400 tag.merge_into_itself`, `400 tag.category_mismatch`) and `DELETE /api/tags/{id}` (returns `requeued`) lock the tags `FOR UPDATE` in one transaction. `GET /api/tags/{id}/deletion` previews stay/requeue counts with up to 8 requeue thumbnails; the card menu asks for it when opened. |
+| Resolved | Star API (Phase 4) | `PUT` / `DELETE /api/tags/{id}/star` set or take back today's (`Europe/Madrid`) star idempotently; the view patches the card in place without re-sorting. |
+| Resolved | Gallery address (Phase 5) | `/gallery?tag=<id>&tag=<id>&sort=oldest&image=<id>`; tags in the order added, defaults (newest, no image) left out. Tag ids that do not exist or are not the caller's are ignored by the API and dropped from the address. At most 20 filter tags. |
+| Resolved | Gallery API shape (Phase 5) | `GET /api/images/gallery` (keyset on `(effective_at, id)`, opaque cursor, page 120, max 200), `/gallery/summary` (total, `Europe/Madrid` month groups, resolved tags), `/gallery/facets` (co-occurring tags of one category, ranked by name-start match, stars, count), `GET /api/images/{id}/position` (rank, total, neighbours, `inFilter`). Raw SQL over the DbContext connection. |
+| Resolved | Viewer route (Phase 5) | An overlay over the gallery with `?image=<id>`, not a separate page: the grid keeps its scroll and loaded pages, Back or Esc closes it and focuses the thumbnail. |
+| Resolved | Edited image leaves the filter (Phase 5) | The viewer stays on the image and shows "No longer matches this filter"; ←/→ go to the neighbours by sort position among the matching images. The grid refreshes when the viewer closes. |
+| Resolved | Viewer tag editing (Phase 5) | Staged: removed tags stay struck through with Restore, a line sums up the change, nothing is sent until Save (Ctrl+Enter, one `PUT /api/images/{id}/tags`); Esc cancels. Inline tag creation as in the queue. At least one tag must stay. |
+| Resolved | Viewer delete (Phase 5) | `DELETE /api/images/{id}` also accepts validated images. After confirming, the viewer moves to the next image in the filter, or the previous one if it was the last, and closes when none is left. |
+| Resolved | Gallery performance check (Phase 5) | `scripts/seed-gallery.ps1` seeds 50k images / 2k tags and times the gallery statements (`-Benchmark`); results in `operations/gallery-performance.md` (all < 120 ms, first page ≤ 21 ms with three tags). No performance test in CI. |
+| Resolved | Backup job (Phase 6) | Inside the backend (`MaintenanceWorker`), daily at 03:30 `Europe/Madrid` (`Blackwing:Maintenance`, Compose `BLACKWING_BACKUP_ENABLED`/`BLACKWING_BACKUP_TIME`), then the orphan sweep. Order: mirror originals (removing extras), atomic `pg_dump --format=custom` to `backups/db/blackwing.dump`, mirror again copy-only, then `backup.json`. Every original the dump references is in the mirror; the mirror may hold a few newer files. One dump kept: history is the household backup service's job. |
+| Resolved | Single maintenance run (Phase 6) | PostgreSQL advisory lock (`pg_try_advisory_lock`); a second backup answers "already running" instead of waiting. |
+| Resolved | Maintenance commands (Phase 6) | Same image and configuration: `dotnet Blackwing.Api.dll maintenance <command>` with `backup`, `sweep-orphans [--dry-run]`, or `regenerate-derivatives [--all] [--parallelism N]`; the host is built but not started and migrations are not applied. Exit codes 0/1, usage 2. `pg_dump` 17 is installed in the backend image. |
+| Resolved | Orphan sweep (Phase 6) | Deletes files under `originals/`, `derivatives/`, `staging/` with no matching image row (and old `.tmp` files), skipping anything younger than 1 hour (`OrphanGracePeriod`) so in-flight uploads are safe; reports unknown files and missing originals/derivatives without touching them. |
+| Resolved | Restore (Phase 6) | `scripts/restore.sh --backup DIR --confirm`: `pg_restore --clean`, rsync originals, drop derivatives and staging, start the stack, regenerate derivatives, sweep. Runbook `operations/backup-and-restore.md`, quarterly rehearsal on a disposable project. |
+| Resolved | Forwarded headers (Phase 6) | The backend trusts `X-Forwarded-For`/`-Proto` from the single hop in front of it (Caddy, the only route in), so the sign-in limiter partitions per real client instead of per proxy. |
+| Resolved | Security headers (Phase 6) | Caddy adds a same-origin CSP (inline styles allowed), `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, and drops `Server`. Review in `operations/security-review.md`. |
+| Resolved | Colour contrast (Phase 6) | Accepted deviation for v1: the Armali palette stays as it is (several pairs below 4.5:1); the axe run excludes `color-contrast` and checks everything else. Revisit with the design system. |
+| Resolved | End-to-end tests (Phase 6) | Playwright specs (`foundation`, `full-flow`, `accessibility`) run by hand against a disposable Compose project before a release; not in CI. The full flow fails on any CSP violation. |
+| Resolved | `pg_dump` test (Phase 6) | The real `pg_dump` integration test is skipped where `pg_dump` is missing and required in CI (`BLACKWING_REQUIRE_PG_DUMP`). |
+| Deferred | Transfer a collection when deleting an account | A future version lets an admin move the account's images, tags, and stars to another account as part of deletion. |
+| Deferred | Bulk download, manual cover, editable dates, HEIC, near-duplicates, sharing | Revisit after v1. |

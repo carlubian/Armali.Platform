@@ -1,82 +1,99 @@
 using Blackwing.Api.Configuration;
-using Blackwing.Api.Gallery;
-using Blackwing.Api.Identity;
-using Blackwing.Api.Ingestion;
-using Blackwing.Api.Observability;
-using Blackwing.Api.Persistence;
-using Blackwing.Api.Storage;
-using Blackwing.Persistence;
-using Blackwing.Persistence.Identity;
-using Blackwing.Shared.Ownership;
-using Blackwing.Shared.Storage;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.RateLimiting;
+using Blackwing.Api.Features.Accounts;
+using Blackwing.Api.Features.Auth;
+using Blackwing.Api.Features.Images;
+using Blackwing.Api.Features.Images.Storage;
+using Blackwing.Api.Features.Launcher;
+using Blackwing.Api.Features.Maintenance;
+using Blackwing.Api.Features.Tags;
+using Blackwing.Api.Platform.Api;
+using Blackwing.Api.Platform.Health;
+using Blackwing.Api.Platform.Observability;
+using Blackwing.Api.Platform.Persistence;
+using Blackwing.Api.Platform.Security;
+using Blackwing.Api.Platform.Time;
+using Scalar.AspNetCore;
+using Serilog;
 
-var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddOptions<BlackwingOptions>().Bind(builder.Configuration.GetSection(BlackwingOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
-builder.Services.AddBlackwingPersistence(builder.Configuration);
-builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<IUserScope, CurrentUserScope>();
-builder.Services.AddSingleton<IImageStore, LocalImageStore>();
-builder.Services.AddSingleton<IUploadStagingArea, LocalUploadStagingArea>();
-builder.Services.AddSingleton<ImageProcessingService>();
-builder.Services.AddSingleton<UploadSignal>();
-builder.Services.AddHostedService<UploadProcessingWorker>();
-builder.Services.AddScoped<GalleryMutationService>();
-builder.Services.AddScoped<GalleryReadService>();
-builder.Services.AddScoped<IdentitySeeder>();
-builder.Services.AddMetrics();
-builder.Services.AddSingleton<IngestionMetrics>();
-builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
-    context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceId());
-builder.Services.Configure<InitialAdminOptions>(builder.Configuration.GetSection(InitialAdminOptions.SectionName));
-builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
-// AddIdentityCookies() wires the application cookie's OnValidatePrincipal to
-// SecurityStampValidator, which resolves ISecurityStampValidator on every authenticated
-// request. AddSignInManager registers that validator (and lives in the ASP.NET Core
-// framework, so it is attached here rather than in the Persistence class library).
-new IdentityBuilder(typeof(BlackwingUser), typeof(IdentityRole<Guid>), builder.Services).AddSignInManager();
-// This is a JSON API, not a server-rendered site: return status codes instead of redirecting
-// unauthenticated/forbidden callers to login/access-denied pages. Only the redirect handlers
-// are overridden so the security-stamp OnValidatePrincipal wired above stays in place.
-builder.Services.ConfigureApplicationCookie(options =>
+var maintenance = MaintenanceCommand.Parse(args, out var hostArgs, out var maintenanceError);
+if (maintenanceError is not null)
 {
-    options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
-    options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
-});
-builder.Services.AddAuthorization();
-builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
-// The login limiter guards against brute force in production. Integration tests drive many
-// logins through a single in-process host inside one window, so the limit is lifted there.
-var loginPermitLimit = builder.Environment.IsEnvironment("Testing") ? int.MaxValue : 5;
-builder.Services.AddRateLimiter(options => options.AddFixedWindowLimiter("login", limiter => { limiter.PermitLimit = loginPermitLimit; limiter.Window = TimeSpan.FromMinutes(1); limiter.QueueLimit = 0; }));
-builder.Services.AddHealthChecks().AddDbContextCheck<BlackwingDbContext>("postgres", tags: ["ready"]);
+    await Console.Error.WriteLineAsync($"{maintenanceError}{Environment.NewLine}{MaintenanceCommand.Usage}");
+    Environment.ExitCode = 2;
+    return;
+}
+
+var builder = WebApplication.CreateBuilder(hostArgs);
+
+builder.AddBlackwingLogging();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<AppTimeZone>();
+builder.Services.AddBlackwingConfiguration(builder.Configuration);
+builder.Services.AddBlackwingApiConventions();
+builder.Services.AddBlackwingForwardedHeaders();
+builder.Services.AddBlackwingRateLimiting();
+builder.Services.AddBlackwingPersistence(builder.Configuration);
+builder.Services.AddBlackwingImageStorage();
+builder.Services.AddBlackwingImages(builder.Configuration);
+builder.Services.AddScoped<TagService>();
+builder.Services.AddScoped<TagListingService>();
+builder.Services.AddScoped<TagRemovalService>();
+builder.Services.AddBlackwingMaintenance(builder.Configuration);
+builder.Services.AddBlackwingHealthChecks();
+builder.Services.AddBlackwingAuth(builder.Configuration);
+
 var app = builder.Build();
+
+if (maintenance is not null)
+{
+    // A one-off command next to the running backend: no migrations, seeding, or
+    // hosted services (the host is never started).
+    using var cancellation = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, eventArgs) =>
+    {
+        eventArgs.Cancel = true;
+        cancellation.Cancel();
+    };
+    var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Blackwing.Maintenance");
+    Environment.ExitCode = await maintenance.RunAsync(app.Services, logger, cancellation.Token);
+    await app.DisposeAsync();
+    return;
+}
+
+await app.Services.MigrateBlackwingDatabaseAsync();
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    await scope.ServiceProvider.GetRequiredService<IdentitySeeder>().SeedAsync();
+}
+
+app.UseForwardedHeaders();
+app.UseMiddleware<RequestCorrelationMiddleware>();
+app.UseSerilogRequestLogging(options =>
+    options.EnrichDiagnosticContext = (diagnostics, httpContext) => diagnostics.Set("TraceId", httpContext.TraceIdentifier));
 app.UseExceptionHandler();
 app.UseStatusCodePages();
-app.UseBlackwingResponseContext();
+app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseAntiforgery();
-app.Use(async (context, next) =>
+
+app.MapBlackwingHealthChecks();
+app.MapSessionEndpoints();
+app.MapAccountEndpoints();
+app.MapImageEndpoints();
+app.MapTagEndpoints();
+app.MapLauncherEndpoints();
+
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 {
-    if (!HttpMethods.IsGet(context.Request.Method)
-        && !HttpMethods.IsHead(context.Request.Method)
-        && !HttpMethods.IsOptions(context.Request.Method)
-        && context.Request.Path.StartsWithSegments("/api")
-        && !context.Request.Path.Equals("/api/auth/antiforgery"))
-        await context.RequestServices.GetRequiredService<Microsoft.AspNetCore.Antiforgery.IAntiforgery>().ValidateRequestAsync(context);
-    await next(context);
-});
-await app.Services.MigrateBlackwingDatabaseAsync();
-using (var scope = app.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<IdentitySeeder>().SeedAsync();
-app.MapGet("/", () => Results.Redirect("/health/live"));
-app.MapIdentityEndpoints();
-app.MapUploadEndpoints();
-app.MapGalleryEndpoints();
-app.MapOpsEndpoints();
-app.MapHealthChecks("/health/live");
-app.MapHealthChecks("/health/ready", new() { Predicate = registration => registration.Tags.Contains("ready", StringComparer.Ordinal) });
-app.Run();
+    app.MapOpenApi();
+}
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapScalarApiReference();
+}
+
+await app.RunAsync();
+
 public partial class Program;

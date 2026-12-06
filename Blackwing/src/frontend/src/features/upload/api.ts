@@ -1,67 +1,115 @@
-// Client for the asynchronous ingestion API. Uploads stream one file per request so
-// each carries its own byte-level progress; the worker's result is then polled.
+import {
+  apiRequest,
+  getCsrfToken,
+  parseProblemText,
+  SESSION_EXPIRED_EVENT,
+} from '@/app/api/client'
+import { ApiError, classifyStatus } from '@/app/api/errors'
 
-export const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
-export const MAX_FILE_BYTES = 104_857_600 // 100 MB, mirrored from the server limit.
+export type ImageStatus = 'Processing' | 'Pending' | 'Validated' | 'Rejected' | 'Failed'
 
-export type UploadFileStatus = 'accepted' | 'duplicate' | 'rejected'
-export type UploadFileResult = { fileName: string; status: UploadFileStatus; jobId: string | null; reason: string | null }
-export type UploadBatchResponse = { files: UploadFileResult[] }
-
-export type UploadJobView = {
+export interface UploadAccepted {
   id: string
+  status: ImageStatus
   fileName: string
-  status: 'Pending' | 'Processing' | 'Completed' | 'Failed' | 'Duplicate'
-  imageId: string | null
-  failureCode: string | null
-  recoverable: boolean
-  bytes: number
-  createdAt: string
-  updatedAt: string
+  sizeBytes: number
 }
 
-async function csrf(): Promise<string> {
-  return (await (await fetch('/api/auth/antiforgery')).json()).requestToken as string
+export interface ImageStatusInfo {
+  id: string
+  status: ImageStatus
+  failureReason: string | null
+  width: number | null
+  height: number | null
 }
 
-/** Uploads a single file, reporting byte-upload progress (0–100) as it streams. */
-export function uploadFile(file: File, token: string, onProgress: (percent: number) => void): Promise<UploadFileResult> {
-  return new Promise((resolve, reject) => {
-    const form = new FormData()
-    form.append('files', file, file.name)
-    const request = new XMLHttpRequest()
-    request.open('POST', '/api/images/uploads')
-    request.setRequestHeader('X-CSRF-TOKEN', token)
-    request.upload.onprogress = (event) => {
-      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100))
-    }
-    request.onload = () => {
-      if (request.status >= 200 && request.status < 300) {
-        const batch = JSON.parse(request.responseText) as UploadBatchResponse
-        const result = batch.files[0]
-        if (result) resolve(result)
-        else reject(new Error('The upload returned no result.'))
-      } else {
-        reject(new Error(`The upload failed (${request.status}).`))
+export interface UploadSummary {
+  processing: number
+  pending: number
+  failed: number
+}
+
+/** Largest file the server accepts (REQUIREMENTS 4). */
+export const maxUploadBytes = 50 * 1024 * 1024
+/** Most files added in one go. */
+export const maxBatchFiles = 200
+/** The status endpoint takes up to this many ids per request. */
+export const maxStatusIds = 200
+export const acceptedTypes = ['image/jpeg', 'image/png', 'image/webp'] as const
+export const acceptedExtensions = ['.jpg', '.jpeg', '.png', '.webp'] as const
+
+export interface UploadRequest {
+  file: File
+  onProgress: (loadedBytes: number) => void
+  signal: AbortSignal
+}
+
+/**
+ * Sends one file as the raw request body. `XMLHttpRequest` (not `fetch`) because
+ * only it reports upload progress. Rejects with an `ApiError`; an abort rejects
+ * with an `AbortError` `DOMException`.
+ */
+export async function uploadImage({
+  file,
+  onProgress,
+  signal,
+}: UploadRequest): Promise<UploadAccepted> {
+  const token = await getCsrfToken(signal)
+
+  return new Promise<UploadAccepted>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const abort = () => xhr.abort()
+    signal.addEventListener('abort', abort, { once: true })
+    const finish = () => signal.removeEventListener('abort', abort)
+
+    xhr.open('POST', '/api/images/uploads')
+    xhr.withCredentials = true
+    xhr.setRequestHeader('X-CSRF-TOKEN', token)
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name))
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    xhr.upload.onprogress = (event) => onProgress(event.loaded)
+    xhr.onload = () => {
+      finish()
+      if (xhr.status === 202) {
+        resolve(JSON.parse(xhr.responseText) as UploadAccepted)
+        return
       }
+      const error = new ApiError(
+        classifyStatus(xhr.status),
+        xhr.status,
+        parseProblemText(xhr.responseText),
+      )
+      if (error.kind === 'authentication-expired') {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+      }
+      reject(error)
     }
-    request.onerror = () => reject(new Error('The upload could not reach the server.'))
-    request.send(form)
+    xhr.onerror = () => {
+      finish()
+      reject(new ApiError('unavailable', null))
+    }
+    xhr.onabort = () => {
+      finish()
+      reject(new DOMException('The upload was cancelled.', 'AbortError'))
+    }
+    xhr.send(file)
   })
 }
 
-export async function fetchJobs(): Promise<UploadJobView[]> {
-  const response = await fetch('/api/images/uploads')
-  if (!response.ok) throw new Error(`Could not load upload progress (${response.status}).`)
-  return (await response.json()).jobs as UploadJobView[]
+export function fetchImageStatuses(
+  ids: readonly string[],
+  signal?: AbortSignal,
+): Promise<ImageStatusInfo[]> {
+  const query = ids.map((id) => `id=${encodeURIComponent(id)}`).join('&')
+  return apiRequest<ImageStatusInfo[]>(`/api/images/status?${query}`, { signal })
 }
 
-export async function retryJob(id: string): Promise<void> {
-  const response = await fetch(`/api/images/uploads/${id}/retry`, {
-    method: 'POST',
-    headers: { 'X-CSRF-TOKEN': await csrf() },
-  })
-  if (!response.ok) throw new Error(`Could not retry the upload (${response.status}).`)
+export function fetchUploadSummary(signal?: AbortSignal): Promise<UploadSummary> {
+  return apiRequest<UploadSummary>('/api/images/summary', { signal })
 }
 
-export { csrf }
+export function thumbnailUrl(imageId: string): string {
+  return `/api/images/${encodeURIComponent(imageId)}/thumb`
+}
+
+export const uploadSummaryQueryKey = ['images', 'upload-summary'] as const

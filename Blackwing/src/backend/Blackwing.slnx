@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="../../tests/backend/Blackwing.IntegrationTests/Blackwing.IntegrationTests.csproj" />
+  <Project Path="../../tests/backend/Blackwing.UnitTests/Blackwing.UnitTests.csproj" />
+  <Project Path="Blackwing.Api/Blackwing.Api.csproj" />
+  <Project Path="Blackwing.Persistence/Blackwing.Persistence.csproj" />
+</Solution>

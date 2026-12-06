@@ -1,4 +1,14 @@
 {
   "$schema": "https://json.schemastore.org/launchsettings.json",
-  "profiles": { "Blackwing.Api": { "commandName": "Project", "applicationUrl": "http://localhost:5054", "environmentVariables": { "ASPNETCORE_ENVIRONMENT": "Development" } } }
+  "profiles": {
+    "http": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": false,
+      "applicationUrl": "http://localhost:5104",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
 }

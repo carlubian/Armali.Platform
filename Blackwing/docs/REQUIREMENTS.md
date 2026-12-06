@@ -1,150 +1,261 @@
 # Blackwing Requirements
 
-## Status
+Blackwing is a private, self-hosted web application to upload, tag, browse, and
+download images. This document is the functional source of truth for v1. The
+screen designs live in the claude.ai design artifact "Blackwing" (canvas of nine
+boards: Launcher, Gallery, Viewer, Viewer editing, Upload, Queue, Queue blocked,
+Tags, Tag delete) and are summarized here so that implementation does not depend
+on the artifact.
 
-Phase 1 design. This document records the agreed high-level requirements for
-Blackwing. It is the functional source of truth for later, more detailed
-architecture and implementation planning. It intentionally avoids implementation
-steps.
+## 1. Product Shape
 
-## Purpose
+- Internally hosted web application on the household server, online-only.
+- Desktop and large displays are primary. Layouts should not break on narrow
+  windows, but mobile is not a v1 target.
+- UI language is English, built on i18next from the start so Spanish can follow.
+- Locale conventions: `Europe/Madrid` time zone, `dd MMM yyyy` dates,
+  Monday-first weeks.
+- Keyboard-first interaction is a core requirement, not polish: every primary
+  flow (queue tagging, gallery filtering, viewer navigation) has the shortcuts
+  listed in section 9.
 
-Blackwing is a private, multi-user **image gallery** application. Each user
-uploads their own images, describes them with free-text tags, and later browses
-and revisits them by tag. Every image and every tag is **private to its owner**:
-nothing is shared with, or visible to, any other user.
+## 2. Users And Privacy
 
-Blackwing is a **standalone application** that lives in the Armali.Platform
-monorepo as a sibling to Segaris and Belfalas. It is not a Segaris plugin or
-module. It has its own backend, frontend, database, and deployment, and it
-reuses Segaris's *patterns* (not its running instance).
+- Several users, each with a **fully isolated collection**: images, tags, stars,
+  and queue belong to exactly one owner and are never visible to anyone else,
+  administrators included.
+- Roles: `User` and `Admin`. There is no self-registration.
+- An initial administrator is created from deployment configuration.
+- Administrators manage accounts: list, create (username + initial password),
+  rename, reset password, and delete. An admin cannot delete themselves or the
+  last remaining admin. An account that still owns images or tags cannot be
+  deleted (in v1 its owner must empty the collection first; transferring it to
+  another account is deferred).
+- Every user can change their own password.
+- Authentication uses a cookie session; an expired session redirects to login.
 
-## Application Form
+## 3. Domain Concepts
 
-- Standard web application with a split frontend / backend, hosted on an
-  internal server.
-- Primarily targeted at desktop computers with large displays. Mobile-first and
-  fully responsive design are out of the initial scope.
-- Designed for a **large and growing image corpus**: on the order of 25,000
-  images at launch, growing by roughly 50 per week. The design must never depend
-  on loading the whole corpus (or all its files) into memory.
+### 3.1 Image
 
-## Users, Accounts and Roles
+| Field | Notes |
+| --- | --- |
+| Id | Server-generated. |
+| Owner | The uploading user. |
+| Original file name | As uploaded, shown in the viewer and used for downloads. |
+| Content type / format | JPEG, PNG, or WebP, detected from file content (not extension). |
+| Size in bytes, width, height | Extracted during processing. |
+| SHA-256 | Of the original bytes; used for duplicate detection. |
+| Captured at | From EXIF `DateTimeOriginal` (fallback `DateTimeDigitized`/`DateTime`) when present; otherwise empty. Not editable in v1. |
+| Uploaded at | Server time when the upload completed. |
+| Effective date | `Captured at` if present, else `Uploaded at`. Drives gallery ordering and month grouping. |
+| Status | See 3.2. |
+| Validated at | When it last entered the gallery. |
 
-- Authentication uses **local username + password accounts**, following the
-  Segaris identity pattern (session cookie, antiforgery protection, login rate
-  limiting).
-- Two roles:
-  - **User** — the normal role. Uploads, tags, browses, edits and deletes their
-    own images and tags.
-  - **Admin** — **account management only**: create users and reset passwords.
-    An admin has *no* access to any other user's images or tags. Administration
-    is about accounts, not content.
-- Identity is **replicated inside Blackwing**, isolated in its own module so it
-  could later be swapped for a shared Armali SSO if that need ever arises. No
-  shared SSO is built now.
+The original file is stored **byte-for-byte unchanged**. Display uses generated
+derivatives (thumbnail and preview) with EXIF orientation applied.
 
-## Core Concepts
+### 3.2 Image Lifecycle
 
-### Image
+```text
+upload ──► Processing ──► Pending (queue) ──► Validated (gallery)
+                │               │  ▲                 │
+                ▼               │  └─ tag deleted ───┘ (no tags left)
+             Failed             ▼
+                            Rejected ──(grace period)──► permanently deleted
+```
 
-An image is a single uploaded picture owned by one user. It carries:
+- **Processing**: file received; derivatives and metadata being generated.
+- **Failed**: processing failed (corrupt or unsupported file). Shown in the
+  queue/upload views with the reason; the only action is to discard it.
+- **Pending**: waiting in the processing queue.
+- **Validated**: in the gallery. Must always have at least one tag.
+- **Rejected**: hidden immediately; can be restored with Undo during a short
+  grace period (the UI shows 8 seconds; the server purges after a slightly longer
+  window so an Undo in flight never races the purge). After that the row and all
+  files are deleted permanently.
+- A validated image can be **deleted from the viewer**, after a confirmation
+  dialog. Deletion is permanent.
 
-- The stored picture and its generated derivatives (see Architecture).
-- Intrinsic metadata: dimensions, content type, byte size.
-- A **capture date** extracted from EXIF when available (used as the default
-  ordering), with the upload time as a fallback.
-- A **review state**: a newly uploaded image is *pending review* until the user
-  has processed it. This is explicit and distinct from "has zero tags", so that
-  "not looked at yet" is not confused with "reviewed and deliberately left
-  untagged".
+### 3.3 Tag
 
-### Tag
+- Belongs to one owner and exactly one of three fixed categories: **People**,
+  **Places**, **Topics**. Categories are not configurable.
+- Name: 1–64 characters, trimmed, with repeated internal spaces collapsed to
+  one. Unique per owner and category, compared
+  case- and accent-insensitively ("Álvaro" equals "alvaro"). The original
+  spelling is displayed.
+- A tag may exist with no images ("No images yet").
+- **Cover**: automatically the most recent (by effective date) validated image
+  carrying the tag. Manual cover selection is deferred.
+- Image count shown on cards and suggestions counts **validated** images only.
 
-A tag is a free-text label owned by one user. Tags are **not** curated by
-admins; users create them implicitly as they type.
+### 3.4 Stars
 
-- Every tag has exactly one of **three fixed types**:
-  - **Person** — people who appear in the image.
-  - **Place** — where the image was taken / what location it depicts.
-  - **Topic** — relevant subjects / themes.
-- Tag values are free text. Within a single user and type, a tag value is
-  unique (case/space-insensitive), so the same label is one reusable tag rather
-  than many duplicates.
-- An image may carry any number of tags, of any mix of the three types
-  (many-to-many between images and tags).
+- A user can give a tag **at most one star per calendar day** (`Europe/Madrid`).
+- Clicking again on the same day undoes that day's star.
+- A tag's star total is the number of days it has been starred. Stars never
+  decay.
+- Stars rank tags ("Most starred" sort) and break ties in autocomplete
+  suggestions.
+- Stars are given from the viewer tag chips and the tag cards.
 
-## Functional Requirements
+## 4. Upload
 
-### Upload
+- Drag-and-drop area plus a "Choose images" button.
+- Up to **200 files per batch**, **50 MB per file**, formats **JPEG, PNG,
+  WebP** (validated by content on the server; HEIC and others are rejected with
+  a clear message). Very large pixel counts are rejected as a safety limit.
+- Files upload individually with limited concurrency; per-file status:
+  Waiting, Uploading (percentage), Upload failed (with Retry), In the queue.
+- Batch summary: uploaded / failed / waiting counts and an estimated time left.
+- **Global progress** is shown in the top bar on every screen; the user may
+  navigate within the app while uploading. Closing or reloading the tab loses
+  files not yet sent (the browser warns first); files already received stay in
+  the queue.
+- A "Ready to tag" panel shows the queue size (this batch + earlier) and a
+  "Start tagging" action. Images join the end of the queue as they finish
+  processing.
 
-- Users can upload images through the application. Both **single** and **bulk /
-  multi-file** upload are supported; bulk upload is the intended way to bring in
-  a large existing collection.
-- On upload the application generates the required derivatives and extracts
-  metadata (dimensions, capture date, orientation).
-- Uploaded images land in the **pending review** state; tags are **not** applied
-  during bulk upload.
+## 5. Processing Queue
 
-### Review and Tagging
+The queue is where every new image is tagged, then validated into the gallery or
+rejected.
 
-- A dedicated **review screen** lets the user process pending images **one at a
-  time**, assigning tags and marking each as reviewed.
-- When assigning a tag, the UI offers **autocomplete** over the user's existing
-  tags, scoped to the current tag type, to encourage reuse of existing labels
-  instead of creating near-duplicates.
-- The user can create a new tag simply by typing a value that does not yet
-  exist.
+- Order: arrival order (first uploaded, first shown). Images still in
+  `Processing` appear as placeholders and become workable when ready.
+- Header: progress "N of M done" for the current session and the global upload
+  indicator.
+- Main area: the current image (large preview) and a strip of upcoming images
+  with marks for already validated (✓) and rejected (✕) ones.
+- **Skip** without deciding (Alt+← / Alt+→): moves within the queue; the skipped
+  image stays pending.
+- Side panel, per image: file name, captured date (or "No capture date in the
+  file · ordered by upload time"), dimensions, size.
+- **Tag inputs**, one per category (People, Places, Topics), with chips and
+  autocomplete:
+  - Suggestions match by prefix, case/accent-insensitive; tags used on recent
+    images in this session rank first ("used 2 images ago"), then by stars and
+    image count.
+  - "Create “x” in <Category>" when no exact match exists.
+- **Pinned tag**: Alt+P pins the last added tag; pinned tags are added
+  automatically to every next image until unpinned. Shown as a notice and marked
+  "pinned" on the chip. Session-scoped (kept in the browser).
+- **Copy from previous** (Ctrl+D): applies the tag set of the last validated
+  image.
+- **Validate and next** (Ctrl+Enter): requires at least one tag in any category.
+  With no tags the button is disabled and Ctrl+Enter shows the explanation and
+  returns the cursor to People.
+- **Reject** (Ctrl+Del): no tags required; a toast offers Undo (Ctrl+Z) for 8 s.
+- **Possible duplicate**: when another image of the same owner (pending or
+  validated) has the same SHA-256, the panel shows "Same file as an image already
+  in your gallery, validated on <date>" (or "…in your queue") with:
+  - **Compare**: side-by-side view of both images and their metadata.
+  - **Discard duplicate**: rejects this image (same undo behavior).
+  Duplicates are flagged, never blocked at upload.
+- The launcher shows the number of pending images and of possible duplicates.
 
-### Manage Existing Images
+## 6. Gallery
 
-- Already-registered images can be **edited** (add, change or remove tags) and
-  **deleted** (removing the image, its derivatives and its tag associations).
-- Deleting an image must not delete tags that are still used by other images;
-  tags that become unused may be cleaned up.
+- Shows **validated images only**, as a thumbnail grid grouped by month of
+  effective date, each group with its image count.
+- Sort: Newest (default) or Oldest by effective date.
+- **Filters**: one tag input per category; all selected tags combine with
+  **AND** across and within categories. The result count ("1,284 images match
+  all filters") and "Clear filters" are shown.
+- Filter autocomplete only offers tags that **still match** together with the
+  current filters, with their co-occurring image count and star total.
+- Filters are part of the URL (shareable, back/forward safe).
+- Infinite scroll over a stable, paginated result.
+- Focused thumbnail is highlighted; arrows move focus; Enter opens the viewer.
 
-### Tag Migration / Merge
+## 7. Viewer
 
-- A user can **migrate a tag**: replace every occurrence of tag A with tag B
-  across all of their images, after which A no longer exists. This effectively
-  merges A into B. It is always scoped to the acting user's own tags.
+- Dark full-screen view of the preview image, opened from the gallery (or a tag
+  card), keeping the current filter and sort.
+- Header: position within the filtered set ("4 / 1,284"), active filter summary,
+  **Edit tags** (E), **Download original** (D), **Delete** (with confirmation),
+  Close (Esc, back to the gallery at the same position).
+- Previous / next within the filter (← / →), with neighbors preloaded.
+- Tag panel grouped by category; each chip:
+  - Click → gallery filtered by only that tag.
+  - Ctrl+click → add the tag to the current filter.
+  - Star button with the star total; filled when starred today (click again to
+    undo). `S` stars the focused tag.
+- Metadata line: captured date/time, original file name, size.
+- **Download original** returns the exact original bytes with the original file
+  name.
 
-### Browsing
+### 7.1 Editing Tags In The Viewer
 
-- Users navigate their gallery **by tag**: pick a tag (or combine tags) and see
-  the matching images as a paginated gallery of thumbnails.
-- Filtering supports combining multiple tags; the exact combination semantics
-  (e.g. AND across types, OR within a type) are to be finalized in the
-  architecture/UX phase.
-- A dedicated view surfaces **pending-review** images.
-- The default ordering is **capture date** (EXIF), falling back to upload time.
-- From a gallery, the user opens an image to a **large detail view**.
-- Galleries are always paginated and must remain responsive at full corpus size.
+- Three category inputs with chips, autocomplete, and inline creation, as in the
+  queue.
+- Changes are staged: removed tags show a Restore action; a summary line says
+  what will change. Nothing is saved until **Save tags** (Ctrl+Enter); **Cancel**
+  (Esc) discards. Arrow navigation is paused while editing.
+- At least one tag must remain; saving with none is blocked.
 
-## Privacy
+## 8. Tags
 
-- All images and tags are strictly private to their owner.
-- Images are **never** served as public static files. Every image and
-  derivative is delivered through an **authorized endpoint** that verifies
-  ownership before streaming the file.
-- Ownership is enforced in the data layer as well: every query is scoped by the
-  owning user (defense in depth, not only via storage layout).
+- Entry points: launcher tiles People, Places, Topics (each opens the Tags view
+  on its category), with tag counts.
+- Category tabs with counts, a search box ("Find a person…"), sort **A–Z** or
+  **Most starred**, an A–Z letter bar (letters without tags are disabled) and
+  sections per initial letter with counts.
+- Card: cover (or "No images yet"), name, image count, star button, and a menu:
+  - **Rename**: same uniqueness rules; renaming onto an existing name is
+    rejected with a suggestion to merge.
+  - **Merge into another <category>…**: moves all its images to the chosen tag of
+    the same category (an image carrying both ends up with the target once); star
+    days are combined (one per day); the source tag is deleted.
+  - **Delete…**: confirmation dialog shows how many images keep other tags and
+    stay in the gallery, and how many have no other tag and **go back to the
+    queue** (with a thumbnail preview), plus a "Merge instead…" shortcut. The tag
+    and its stars are removed permanently.
+- **New <category>** creates an empty tag.
+- Clicking a card opens the gallery filtered by that tag.
 
-## Scale Expectations
+## 9. Keyboard Shortcuts
 
-- ~25,000 images at launch; ~50 new images per week (~2,600 / year).
-- Relational data stays small even at scale (images plus a many-to-many tag join
-  of a few hundred thousand rows at most). The database is not the bottleneck.
-- The performance focus is on image handling: precomputed thumbnails, paginated
-  galleries, streamed (not in-memory) file serving, and aggressive HTTP caching
-  of derivatives.
+| Context | Keys | Action |
+| --- | --- | --- |
+| Gallery | P / L / T | Focus People / Places / Topics filter |
+| Gallery | Arrows, Enter | Move between thumbnails, open viewer |
+| Tag inputs | ↑ ↓, Enter, Esc | Choose suggestion, add, close |
+| Tag inputs | Backspace on empty | Remove the last chip |
+| Queue | Tab | Next category input |
+| Queue | Ctrl+Enter / Ctrl+Del | Validate and next / Reject |
+| Queue | Ctrl+Z | Undo last reject |
+| Queue | Ctrl+D | Copy tags from previous |
+| Queue | Alt+P | Pin / unpin last tag |
+| Queue | Alt+← / Alt+→ | Skip without deciding |
+| Viewer | ← / → | Previous / next in filter |
+| Viewer | E, D, S, Esc | Edit tags, download, star focused tag, close |
+| Viewer edit | Ctrl+Enter / Esc | Save / cancel |
 
-## Out of Scope (initial)
+## 10. Launcher
 
-- Sharing, collaboration, or any cross-user visibility.
-- Indexing a pre-existing on-disk folder: images enter **only** through the
-  application's upload flow.
-- Mobile-first / fully responsive UI.
-- A shared Armali SSO service (kept as a future possibility, not built now).
-- AI / automatic tagging, face recognition, and similar enrichment.
-- Albums / hierarchies beyond tag-based navigation.
+- Greeting, total validated images, "all private to you".
+- Badge with the number of images waiting in the queue.
+- Tiles: Gallery (image count), People / Places / Topics (tag counts), Upload
+  (accepted formats), Processing queue (pending count and possible duplicates).
+- Top bar: profile, sign out; admins also reach account management.
+
+## 11. Non-Functional Requirements
+
+- Scale target: at least 50,000 images and 2,000 tags per user with responsive
+  gallery filtering (first page < 500 ms on the target server).
+- Image delivery: authenticated, owner-only, cacheable by the browser
+  (immutable derivatives, ETag, range requests for originals).
+- Backups: database dump plus the originals; derivatives are regenerable and not
+  backed up.
+- Observability: structured logs, health checks, trace id in error responses.
+- Accessibility: labelled controls, visible focus, screen-reader names for icon
+  buttons and star toggles (as in the design's aria labels).
+
+## 12. Out Of Scope For v1
+
+Bulk download (ZIP of a filter), manual cover selection, editable capture date,
+perceptual (near-duplicate) detection, HEIC/RAW/video, sharing between users,
+albums, face recognition or any automatic tagging, mobile-specific layouts,
+public links.

@@ -1,0 +1,401 @@
+/* Tags view (REQUIREMENTS 8; design board "Tags"). */
+.bw-tags__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.bw-tags__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.bw-tags__search {
+  width: 260px;
+}
+.bw-tags__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-9) var(--space-4);
+  color: var(--text-secondary);
+  text-align: center;
+}
+.bw-tags__state h2 {
+  font-size: var(--text-2xl);
+  color: var(--text-primary);
+}
+
+/* Letter bar. */
+.bw-tags__letters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-sunken);
+}
+.bw-tags__letter {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font: 600 14px var(--font-display);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.bw-tags__letter:hover:not(:disabled) {
+  background: var(--surface-card-solid);
+  color: var(--aqua-700);
+}
+.bw-tags__letter:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.bw-tags__letter:disabled {
+  color: var(--text-muted);
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Sections and grid. */
+.bw-tags__section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scroll-margin-top: calc(var(--topbar-h) + var(--space-4));
+}
+.bw-tags__section:focus {
+  outline: none;
+}
+.bw-tags__section-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.bw-tags__section-head h2 {
+  font-size: 28px;
+}
+.bw-tags__section-head span {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.bw-tags__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 20px;
+}
+
+/* Card. */
+.bw-tag-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--surface-card-solid);
+  box-shadow: var(--glow-card);
+  transition:
+    transform 240ms ease,
+    box-shadow 240ms ease;
+}
+.bw-tag-card:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 0 0 1px rgba(22, 166, 166, 0.3),
+    0 8px 28px -8px rgba(22, 166, 166, 0.55);
+}
+.bw-tag-card__cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 20px 20px 0 0;
+  background: var(--surface-sunken);
+}
+.bw-tag-card__cover--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.bw-tag-card__body {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 12px 12px 14px 16px;
+}
+.bw-tag-card__text {
+  flex: 1;
+  min-width: 0;
+}
+.bw-tag-card__name {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bw-tag-card__link {
+  color: inherit;
+  text-decoration: none;
+}
+.bw-tag-card__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+}
+.bw-tag-card__link:focus-visible {
+  outline: none;
+}
+.bw-tag-card__link:focus-visible::after {
+  box-shadow: var(--ring);
+}
+.bw-tag-card .bw-star,
+.bw-tag-card__menu-root {
+  position: relative;
+  z-index: 1;
+}
+.bw-tag-card__menu-root {
+  position: absolute;
+}
+.bw-tag-card__count {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* Star toggle. */
+.bw-star {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font: 600 13px var(--font-body);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.bw-star:hover:not(:disabled) {
+  border-color: var(--gold-500);
+}
+.bw-star:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.bw-star:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+.bw-star--on {
+  border-color: rgba(219, 166, 62, 0.55);
+  background: var(--gold-100);
+  color: #7a5410;
+}
+.bw-star--on svg {
+  color: #dba63e;
+}
+
+/* Card menu. */
+/* Spans the card so the menu takes the card's width and never leaves the screen. */
+.bw-tag-card__menu-root {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  left: 10px;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.bw-tag-card__menu-root > * {
+  pointer-events: auto;
+}
+.bw-tag-card__more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 10px;
+  background: rgba(255, 253, 248, 0.78);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.bw-tag-card__more:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.bw-tag-menu {
+  position: absolute;
+  z-index: 5;
+  top: 38px;
+  right: 0;
+  left: 0;
+  padding: 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: rgba(253, 251, 246, 0.97);
+  box-shadow:
+    0 18px 48px -22px rgba(86, 74, 54, 0.45),
+    0 4px 14px -8px rgba(86, 74, 54, 0.2);
+}
+.bw-tag-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font: 500 14px var(--font-body);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.bw-tag-menu button:hover,
+.bw-tag-menu button:focus-visible {
+  outline: none;
+  background: var(--surface-sunken);
+}
+.bw-tag-menu__danger {
+  color: var(--danger) !important;
+}
+.bw-tag-menu__hint {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* Dialogs. */
+.bw-tag-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.bw-tag-dialog__note {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.bw-tag-dialog__footer {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bw-tag-dialog__footer-actions {
+  display: flex;
+  gap: 10px;
+}
+.bw-merge-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.bw-merge-target {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  font: 500 14px var(--font-body);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.bw-merge-target:hover {
+  background: var(--surface-sunken);
+}
+.bw-merge-target:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.bw-merge-target[aria-pressed='true'] {
+  border-color: var(--aqua-500);
+  background: var(--aqua-50);
+}
+.bw-merge-target__count {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.bw-tag-delete__loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-5);
+}
+.bw-tag-delete__stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.bw-tag-delete__stat {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-size: var(--text-sm);
+}
+.bw-tag-delete__stat strong {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+}
+.bw-tag-delete__stat--stay {
+  background: var(--sea-100);
+}
+.bw-tag-delete__stat--stay strong {
+  color: var(--sea-600);
+}
+.bw-tag-delete__stat--requeue {
+  background: var(--gold-50);
+}
+.bw-tag-delete__stat--requeue strong {
+  color: #7a5410;
+}
+.bw-tag-delete__thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bw-tag-delete__thumbs img {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--surface-sunken);
+}
+.bw-tag-delete__more {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+  .bw-tags__search {
+    width: 100%;
+  }
+}
