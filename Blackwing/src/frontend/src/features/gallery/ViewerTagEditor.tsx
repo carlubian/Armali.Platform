@@ -1,10 +1,15 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui'
-import { tagCategories, type Tag, type TagCategory } from '@/features/tags/api'
+import {
+  createNewTags,
+  tagCategories,
+  type Tag,
+  type TagCategory,
+} from '@/features/tags/api'
 import { TagChipInput } from '@/features/tags/TagChipInput'
 
 import { replaceImageTags, type GalleryImageDetail } from './api'
@@ -23,11 +28,13 @@ function Kbd({ children }: { children: string }) {
  * Viewer tag editing (REQUIREMENTS 7.1): three category inputs with
  * autocomplete and inline creation, as in the queue. Changes are staged —
  * removed tags stay visible with Restore and a line sums up what will change —
- * and nothing reaches the server until Save tags (Ctrl+Enter). Esc cancels. At
- * least one tag must remain.
+ * and nothing reaches the server until Save tags (Ctrl+Enter), not even the
+ * tags typed as new: they are created on save. Esc cancels. At least one tag
+ * must remain.
  */
 export function ViewerTagEditor({ image, onCancel, onSaved }: ViewerTagEditorProps) {
   const { t } = useTranslation('gallery')
+  const queryClient = useQueryClient()
   const [added, setAdded] = useState<Tag[]>([])
   const [removedIds, setRemovedIds] = useState<ReadonlySet<string>>(new Set())
   const [blocked, setBlocked] = useState(false)
@@ -73,7 +80,16 @@ export function ViewerTagEditor({ image, onCancel, onSaved }: ViewerTagEditorPro
   }
 
   const save = useMutation({
-    mutationFn: (tagIds: string[]) => replaceImageTags(image.id, tagIds),
+    mutationFn: async (tags: Tag[]) => {
+      const { tags: final, created } = await createNewTags(tags)
+      if (Object.keys(created).length > 0) {
+        void queryClient.invalidateQueries({ queryKey: ['tags'] })
+      }
+      return replaceImageTags(
+        image.id,
+        final.map((tag) => tag.id),
+      )
+    },
     onSuccess: onSaved,
   })
 
@@ -89,7 +105,7 @@ export function ViewerTagEditor({ image, onCancel, onSaved }: ViewerTagEditorPro
       onCancel()
       return
     }
-    save.mutate(final.map((tag) => tag.id))
+    save.mutate(final)
   }, [changed, final, onCancel, save])
 
   // Ctrl+Enter saves and Esc cancels, from the inputs too. An open suggestion

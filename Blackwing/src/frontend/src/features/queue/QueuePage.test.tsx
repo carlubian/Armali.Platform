@@ -223,12 +223,31 @@ describe('QueuePage', () => {
     })
     expect(create).toBeVisible()
     await userEvent.keyboard('{ArrowDown}{Enter}')
-    await waitFor(() => expect(posted(state, '/api/tags')).toHaveLength(1))
-    expect(posted(state, '/api/tags')[0].body).toEqual({
-      category: 'People',
-      name: 'luis',
-    })
+    // Added as a new tag, focus kept, but nothing created until validation.
     expect(await screen.findByRole('button', { name: 'Remove luis' })).toBeVisible()
+    expect(screen.getByText('new')).toBeVisible()
+    expect(next).toHaveFocus()
+    expect(posted(state, '/api/tags')).toHaveLength(0)
+
+    // A typo removed before validating never reaches the server.
+    await userEvent.type(next, 'lusi')
+    await userEvent.click(
+      await screen.findByRole('option', { name: /Create “lusi” in People/ }),
+    )
+    expect(next).toHaveFocus()
+    await userEvent.keyboard('{Backspace}')
+    expect(screen.queryByRole('button', { name: 'Remove lusi' })).toBeNull()
+
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() =>
+      expect(posted(state, `${image(2).id}/validate`)).toHaveLength(1),
+    )
+    expect(posted(state, '/api/tags').map((call) => call.body)).toEqual([
+      { category: 'People', name: 'luis' },
+    ])
+    expect(posted(state, `${image(2).id}/validate`)[0].body).toEqual({
+      tagIds: ['tag-luis'],
+    })
   })
 
   it('rejects with an undo toast and restores with Ctrl+Z', async () => {

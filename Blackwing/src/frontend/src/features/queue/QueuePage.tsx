@@ -8,7 +8,7 @@ import { isApiError } from '@/app/api/errors'
 import { problemCode } from '@/app/api/problems'
 import { formatDate, formatDateTime, formatNumber } from '@/app/i18n/formatters'
 import { Button, Spinner, Toast } from '@/components/ui'
-import type { Tag, TagCategory } from '@/features/tags/api'
+import { createNewTags, type Tag, type TagCategory } from '@/features/tags/api'
 import { TagChipInput, type RecentTag } from '@/features/tags/TagChipInput'
 import { formatBytes } from '@/features/upload/formatting'
 
@@ -203,13 +203,20 @@ export function QueuePage() {
     setBusy(true)
     setMessage(null)
     try {
+      // Tags typed as new are created only now, so a typo dropped before
+      // validating never reaches the server.
+      const { tags: final, created } = await createNewTags(tags)
+      if (Object.keys(created).length > 0) {
+        dispatch({ type: 'tagsCreated', created })
+        void queryClient.invalidateQueries({ queryKey: ['tags'] })
+      }
       await validateImage(
         current.id,
-        tags.map((tag) => tag.id),
+        final.map((tag) => tag.id),
       )
       const nextDecisions = { ...decisions, [current.id]: 'validated' as const }
       setDecisions(nextDecisions)
-      dispatch({ type: 'validated', imageId: current.id, tags })
+      dispatch({ type: 'validated', imageId: current.id, tags: final })
       queue.adjustRemaining(-1)
       invalidateCounts()
       advanceAfter(nextDecisions)
@@ -226,6 +233,7 @@ export function QueuePage() {
     dispatch,
     handleFailure,
     invalidateCounts,
+    queryClient,
     queue,
     tags,
   ])

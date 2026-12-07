@@ -177,6 +177,13 @@ function backend(calls: Call[]) {
     if (method === 'DELETE' && url === '/api/tags/sara/star')
       return json({ id: 'sara', starCount: 13, starredToday: false })
     if (url.startsWith('/api/tags/search')) return json([beach])
+    if (url === '/api/tags' && method === 'POST') {
+      const request = body as { category: Tag['category']; name: string }
+      return json(
+        { id: `tag-${request.name}`, imageCount: 0, starCount: 0, ...request },
+        201,
+      )
+    }
     return undefined
   })
 }
@@ -349,6 +356,40 @@ describe('GalleryPage', () => {
       expect(within(viewer).queryByRole('region', { name: 'Edit tags' })).toBeNull(),
     )
     expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(1)
+  })
+
+  it('creates tags typed as new only when the edit is saved', async () => {
+    const calls: Call[] = []
+    backend(calls)
+    renderApp('/gallery?image=img3')
+    const user = userEvent.setup()
+
+    const viewer = await screen.findByRole('dialog', { name: 'Image viewer' })
+    await within(viewer).findByRole('region', { name: 'Image tags' })
+    await user.keyboard('e')
+    const editor = await within(viewer).findByRole('region', { name: 'Edit tags' })
+    const people = within(editor).getByRole('combobox', { name: 'People' })
+
+    await user.type(people, 'Nora')
+    await user.click(
+      await within(editor).findByRole('option', { name: /Create “Nora” in People/ }),
+    )
+    expect(within(editor).getByRole('button', { name: 'Remove Nora' })).toBeVisible()
+    expect(people).toHaveFocus()
+    expect(within(editor).getByText(/1 being added/)).toBeVisible()
+    const posts = () =>
+      calls.filter((call) => call.method === 'POST' && call.url === '/api/tags')
+    expect(posts()).toHaveLength(0)
+
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
+        tagIds: ['lucia', 'tag-Nora'],
+      }),
+    )
+    expect(posts().map((call) => call.body)).toEqual([
+      { category: 'People', name: 'Nora' },
+    ])
   })
 
   it('deletes the image after confirmation and shows the next one', async () => {

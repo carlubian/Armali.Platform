@@ -31,6 +31,7 @@ import {
   type ImageTag,
 } from './api'
 import { ViewerTagEditor } from './ViewerTagEditor'
+import { ZoomableImage } from './ZoomableImage'
 
 import './Viewer.css'
 
@@ -69,7 +70,8 @@ function isTyping(target: EventTarget | null): boolean {
  * The viewer (REQUIREMENTS 7): the preview of one image over the gallery, its
  * position in the filtered set, previous / next with the neighbours preloaded,
  * tag chips (click to filter by the tag, Ctrl+click to add it, star toggle),
- * download, delete, and tag editing. Keys: ← → E D S Esc.
+ * download, delete, tag editing, and wheel zoom with drag to pan.
+ * Keys: ← → E D S Esc, and + − 0 for the zoom.
  */
 export function Viewer({
   imageId,
@@ -394,11 +396,12 @@ export function Viewer({
             ) : detail === undefined ? (
               <Spinner size={32} label={t('loading')} />
             ) : (
-              <img
+              <ZoomableImage
                 key={imageId}
-                className="bw-viewer__image"
-                src={previewUrl(imageId)}
+                imageId={imageId}
                 alt={detail.fileName}
+                originalWidth={detail.width}
+                keysActive={!deleting}
               />
             )}
           </div>
@@ -513,6 +516,7 @@ export function Viewer({
             <span>
               <Kbd>S</Kbd> {t('viewer.hintStar')}
             </span>
+            <span>{t('viewer.hintZoom')}</span>
             <span>
               <Kbd>Esc</Kbd> {t('viewer.hintClose')}
             </span>
