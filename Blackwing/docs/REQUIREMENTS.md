@@ -177,6 +177,10 @@ rejected.
   **Edit tags** (E), **Download original** (D), **Delete** (with confirmation),
   Close (Esc, back to the gallery at the same position).
 - Previous / next within the filter (← / →), with neighbors preloaded.
+- Zoom: the mouse wheel zooms towards the cursor; once the image is larger than
+  its frame it is moved by dragging. Double click (or `0`) fits it back; `+` / `−`
+  zoom from the keyboard. The first zoom loads the original on top of the preview
+  for full detail. Every image opens fitted.
 - Tag panel grouped by category; each chip:
   - Click → gallery filtered by only that tag.
   - Ctrl+click → add the tag to the current filter.
@@ -231,6 +235,7 @@ rejected.
 | Queue | Alt+← / Alt+→ | Skip without deciding |
 | Viewer | ← / → | Previous / next in filter |
 | Viewer | E, D, S, Esc | Edit tags, download, star focused tag, close |
+| Viewer | + / − / 0 | Zoom in / out / fit |
 | Viewer edit | Ctrl+Enter / Esc | Save / cancel |
 
 ## 10. Launcher

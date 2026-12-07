@@ -194,3 +194,4 @@ first backup on the server, and the `restore.sh` rehearsal remain.
 | Resolved | `pg_dump` test (Phase 6) | The real `pg_dump` integration test is skipped where `pg_dump` is missing and required in CI (`BLACKWING_REQUIRE_PG_DUMP`). |
 | Deferred | Transfer a collection when deleting an account | A future version lets an admin move the account's images, tags, and stars to another account as part of deletion. |
 | Deferred | Bulk download, manual cover, editable dates, HEIC, near-duplicates, sharing | Revisit after v1. |
+| Resolved | Viewer zoom (post-v1) | Native wheel zoom and drag-to-pan (Pointer Events + CSS transform, no library); the original loads over the preview on the first zoom and takes over once decoded; zoom reaches 2× the original pixels (at least 4×); no pinch gesture. |

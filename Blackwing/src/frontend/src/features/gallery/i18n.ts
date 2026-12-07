@@ -62,6 +62,7 @@ export const gallery = {
     hintMove: 'previous / next in this filter',
     hintStar: 'star the focused tag',
     hintClose: 'back to the gallery',
+    hintZoom: 'Wheel to zoom · drag to move · double click or 0 to fit',
     loadFailed: 'This image could not be loaded.',
     gone: 'This image is no longer in your gallery.',
     deleteTitle: 'Delete this image?',
