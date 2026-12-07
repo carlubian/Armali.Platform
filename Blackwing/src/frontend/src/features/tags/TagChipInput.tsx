@@ -1,17 +1,16 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Plus, RotateCcw, Star, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { KeyboardEvent, ReactNode, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { isApiError } from '@/app/api/errors'
-import { problemCode } from '@/app/api/problems'
 import { formatNumber } from '@/app/i18n/formatters'
 
 import {
-  createTag,
+  isNewTag,
   matchesTagQuery,
   maxTagNameLength,
+  newTag,
   normalizeTagName,
   searchTags,
   tagSearchQueryKey,
@@ -52,7 +51,11 @@ export interface TagChipInputProps {
     queryKey: readonly unknown[]
     fetch: (query: string, signal?: AbortSignal) => Promise<Tag[]>
   }
-  /** Offers "Create “x” in <Category>" (default). Filters only pick existing tags. */
+  /**
+   * Offers "Create “x” in <Category>" (default), which adds a not-yet-created
+   * tag (`newTag`): the page creates it when it saves. Filters only pick
+   * existing tags.
+   */
   allowCreate?: boolean
   /** Shows the star total in suggestions and on chips (gallery filters). */
   showStars?: boolean
@@ -123,13 +126,10 @@ export function TagChipInput({
   onRestore,
 }: TagChipInputProps) {
   const { t } = useTranslation('tags')
-  const queryClient = useQueryClient()
   const listId = useId()
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
-  const [creating, setCreating] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   const query = tidyTagName(text)
   const debounced = useDebounced(query, debounceMs)
@@ -189,44 +189,11 @@ export function TagChipInput({
   function reset() {
     setText('')
     setActive(0)
-    setError(null)
   }
 
-  async function choose(option: Option) {
-    if (option.kind === 'tag') {
-      onAdd(option.tag)
-      reset()
-      return
-    }
-
-    setCreating(true)
-    setError(null)
-    try {
-      const tag = await createTag(category, option.name)
-      void queryClient.invalidateQueries({ queryKey: ['tags'] })
-      onAdd(tag)
-      reset()
-    } catch (caught) {
-      if (problemCode(caught) === 'tag.name_taken') {
-        // Created meanwhile (another tab): use the existing one.
-        const found = await searchTags(category, option.name).catch(() => [])
-        const match = found.find(
-          (tag) => normalizeTagName(tag.name) === normalizeTagName(option.name),
-        )
-        if (match !== undefined) {
-          onAdd(match)
-          reset()
-          return
-        }
-      }
-      setError(
-        isApiError(caught) && caught.kind === 'validation'
-          ? t('input.invalidName', { max: maxTagNameLength })
-          : t('input.createFailed'),
-      )
-    } finally {
-      setCreating(false)
-    }
+  function choose(option: Option) {
+    onAdd(option.kind === 'tag' ? option.tag : newTag(category, option.name))
+    reset()
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -246,7 +213,7 @@ export function TagChipInput({
         const option = expanded ? options[activeIndex] : undefined
         if (option !== undefined) {
           event.preventDefault()
-          if (!creating) void choose(option)
+          choose(option)
         }
         break
       }
@@ -281,17 +248,19 @@ export function TagChipInput({
       <div className="bw-tag-input__field">
         {tags.map((tag) => {
           const pinned = pinnedIds?.has(tag.id) ?? false
+          const isNew = isNewTag(tag)
           return (
             <span
               key={tag.id}
               className="bw-tag-chip"
               data-pinned={pinned || undefined}
+              data-new={isNew || undefined}
+              title={isNew ? t('input.newHint') : undefined}
             >
               {tag.name}
+              {isNew && <span className="bw-tag-chip__note">{t('input.new')}</span>}
               {showStars && <StarCount count={tag.starCount} />}
-              {pinned && (
-                <span className="bw-tag-chip__pinned">{t('input.pinned')}</span>
-              )}
+              {pinned && <span className="bw-tag-chip__note">{t('input.pinned')}</span>}
               <button
                 type="button"
                 aria-label={t('input.remove', { name: tag.name })}
@@ -334,22 +303,15 @@ export function TagChipInput({
             tags.length === 0 && removed.length === 0 ? placeholder : undefined
           }
           maxLength={maxTagNameLength * 2}
-          disabled={creating}
           onChange={(event) => {
             setText(event.target.value)
             setActive(0)
-            setError(null)
             setOpen(event.target.value.trim() !== '')
           }}
           onKeyDown={handleKeyDown}
           onBlur={() => setOpen(false)}
         />
       </div>
-      {error !== null && (
-        <p className="bw-tag-input__error" role="alert">
-          {error}
-        </p>
-      )}
       <ul
         id={listId}
         role="listbox"
@@ -377,7 +339,7 @@ export function TagChipInput({
               // Keep focus in the input: choose on mouse down, before blur closes the list.
               onMouseDown={(event) => {
                 event.preventDefault()
-                void choose(option)
+                choose(option)
               }}
               onMouseEnter={() => setActive(index)}
             >

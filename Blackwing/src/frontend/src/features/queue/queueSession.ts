@@ -32,6 +32,8 @@ export type QueueSessionAction =
   | { type: 'togglePin' }
   | { type: 'unpin'; tagId: string }
   | { type: 'forgetTag'; tagId: string }
+  /** Not-yet-created tags (`newTag`) now created: real tags by temporary id. */
+  | { type: 'tagsCreated'; created: Record<string, Tag> }
 
 export const queueSessionStorageKey = 'blackwing.queue.session'
 const maxRecent = 60
@@ -106,6 +108,20 @@ export function queueSessionReducer(
         previous: state.previous?.filter(keep) ?? null,
         drafts: Object.fromEntries(
           Object.entries(state.drafts).map(([id, tags]) => [id, tags.filter(keep)]),
+        ),
+      }
+    }
+    case 'tagsCreated': {
+      const real = (tag: Tag) => action.created[tag.id] ?? tag
+      const all = (tags: readonly Tag[]) => uniqueTags(tags.map(real))
+      return {
+        ...state,
+        pinned: all(state.pinned),
+        lastAdded: state.lastAdded === null ? null : real(state.lastAdded),
+        recent: state.recent.map((entry) => ({ ...entry, tag: real(entry.tag) })),
+        previous: state.previous === null ? null : all(state.previous),
+        drafts: Object.fromEntries(
+          Object.entries(state.drafts).map(([id, tags]) => [id, all(tags)]),
         ),
       }
     }

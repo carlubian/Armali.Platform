@@ -138,6 +138,10 @@ rejected.
     images in this session rank first ("used 2 images ago"), then by stars and
     image count.
   - "Create “x” in <Category>" when no exact match exists.
+  - A tag created this way is only staged: it shows as a "new" chip and is
+    created when the image is validated (or the viewer edit saved), so a typo
+    removed before then never becomes a tag. Choosing an option keeps the focus
+    in the input.
 - **Pinned tag**: Alt+P pins the last added tag; pinned tags are added
   automatically to every next image until unpinned. Shown as a notice and marked
   "pinned" on the chip. Session-scoped (kept in the browser).

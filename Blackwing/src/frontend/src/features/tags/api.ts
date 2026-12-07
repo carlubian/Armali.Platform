@@ -1,4 +1,5 @@
 import { apiRequest } from '@/app/api/client'
+import { problemCode } from '@/app/api/problems'
 
 export type TagCategory = 'People' | 'Places' | 'Topics'
 
@@ -30,6 +31,57 @@ export function createTag(category: TagCategory, name: string): Promise<Tag> {
     method: 'POST',
     body: JSON.stringify({ category, name }),
   })
+}
+
+const newTagIdPrefix = 'new:'
+
+/**
+ * A tag typed in a tag input but not created yet: it lives only in the browser
+ * until the image is validated or its tags saved (see {@link createNewTags}),
+ * so a typo never reaches the server. The id is stable per category and name.
+ */
+export function newTag(category: TagCategory, name: string): Tag {
+  return {
+    id: `${newTagIdPrefix}${category}:${normalizeTagName(name)}`,
+    category,
+    name: tidyTagName(name),
+    imageCount: 0,
+    starCount: 0,
+  }
+}
+
+export function isNewTag(tag: Tag): boolean {
+  return tag.id.startsWith(newTagIdPrefix)
+}
+
+/**
+ * Creates the not-yet-created tags of `tags` and returns the list with real
+ * tags in their place, plus the created ones by their temporary id. A name
+ * taken meanwhile (another tab, or an earlier attempt) uses the existing tag.
+ */
+export async function createNewTags(
+  tags: readonly Tag[],
+): Promise<{ tags: Tag[]; created: Record<string, Tag> }> {
+  const created: Record<string, Tag> = {}
+  for (const tag of tags) {
+    if (isNewTag(tag) && created[tag.id] === undefined) {
+      created[tag.id] = await createOrFindTag(tag.category, tag.name)
+    }
+  }
+  return { tags: tags.map((tag) => created[tag.id] ?? tag), created }
+}
+
+async function createOrFindTag(category: TagCategory, name: string): Promise<Tag> {
+  try {
+    return await createTag(category, name)
+  } catch (caught) {
+    if (problemCode(caught) !== 'tag.name_taken') throw caught
+    const key = normalizeTagName(name)
+    const found = await searchTags(category, name)
+    const match = found.find((tag) => normalizeTagName(tag.name) === key)
+    if (match === undefined) throw caught
+    return match
+  }
 }
 
 export const tagSearchQueryKey = (category: TagCategory, query: string) =>
